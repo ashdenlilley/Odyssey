@@ -21,4 +21,12 @@ The [SDK flight instruments](https://developers.robertsspaceindustries.com/sc/sd
 - [Gear deployment and touchdown](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/sc-game-telemetry-v1/messages/vehicleflightstate/) work independently of radar. Automatic entry on gear deployment and on sustained descent can be switched off separately. Descent requires at least 1 m/s down for 1.5 seconds at or below the selected height, initially 500 m.
 - Tap LAND to switch manually. Retraction or touchdown restores the cockpit. After dismissal, cycle the gear to trigger that rule again. To rearm descent, climb at least 2 m/s for two seconds or exceed the entry height by 15%.
 
+## Clearance and contact in 0.6.0
+
+- The five-second trace samples at up to 20 Hz. Gaps over 750 ms, missing radar, landing or changing ships clear it. Ship PROX comes directly from the game, independently of computed warnings.
+- Odyssey compares measured closure over 0.6 to 1 second with the vertical speed over that interval. It compares both halves for consistency. A clearance warning needs at least 4 m/s of closure, at least 3 m/s and 40% more than sink, radar height at or below 500 m and a short time remaining at that closure rate. The warning suppresses the optimistic level-ground estimate.
+- In LAND, an increase of at least 3 m/s in sink rate within a second while below 100 m can trigger **Unstable approach**. Sink must reach 4 m/s and persist for 250 ms. A controlled slow flare avoids the red urgent scale.
+- The touchdown grade uses the final available airborne sample with a radar return. Up to 2 m/s down is Soft, up to 4 m/s is Firm and faster is Hard. Unavailable readings or a climb give Unrated. The game provides no contact-force measurement.
+- The model and level plane are a visual reference. A location colour comes from the reported hierarchy or jurisdiction. Known places use individual tints, other names get stable colours and missing locations fall back to neutral. No terrain mesh, pad position, slope or obstacle map is implied.
+
 Run `node scripts/approach.mjs` to exercise the logic. Set `ODYSSEY_MODELS` to check another GLB directory.

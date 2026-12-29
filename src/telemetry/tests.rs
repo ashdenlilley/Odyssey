@@ -215,6 +215,41 @@ async fn loading_between_games_revokes_old_controls_even_when_the_ui_misses_it()
 }
 
 #[tokio::test]
+async fn a_seat_change_blocks_cockpit_input_until_the_new_view_has_been_delivered() {
+    let mut turret = pilot_frame();
+    turret.header.as_mut().unwrap().sequence = 2;
+    turret.turret = Some(TurretFrame::default());
+    let game = MockServer::builder()
+        .frames([pilot_frame(), turret])
+        .interval(Duration::from_millis(150))
+        .actions([("v_lights", "lights")])
+        .passphrase("mock-pilot")
+        .hang()
+        .start()
+        .await;
+    let (link, mut wakes) = connect(&game, "mock-pilot");
+    let first = wait_for(&link, &mut wakes, |p| p["status"] == "connected").await;
+    let session = first["session"].as_u64().unwrap();
+    assert!(link.enable(session, true));
+    let mut state = link.view.clone();
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        state.wait_for(|v| v.frame["header"]["sequence"] == 2),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(link.active_session().is_none());
+    assert!(link.trigger("v_lights").is_err());
+    let second = wait_for(&link, &mut wakes, |_| true).await;
+    assert_eq!(second["session"], session);
+    assert_eq!(second["enabled"], true);
+    assert!(second.get("actions").is_none());
+    assert!(link.flight_active());
+    assert!(game.counters().trigger_calls.is_empty());
+}
+
+#[tokio::test]
 async fn session_rejects_bad_credentials_and_never_exposes_them() {
     let game = MockServer::builder().passphrase("mock-pilot").start().await;
     let (link, mut wakes) = connect(&game, "wrong-test-key");

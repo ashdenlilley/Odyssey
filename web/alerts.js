@@ -35,23 +35,12 @@ let context,
 const playing = new Set();
 let awaiting = [],
   currentCall;
-const rank = {
-  pullup: 10,
-  missile: 9,
-  terrain: 8,
-  dead: 8,
-  downed: 8,
-  sink: 7,
-  gear: 7,
-  oxygen: 7,
-  shield: 6,
-  hull: 6,
-  health: 6,
-  touchdown: 5,
-};
+import { rank } from './monitor.js';
 function group(id) {
   if (Object.hasOwn(survivalLabels, id)) return 'survival';
-  if (['gear', 'sink', 'pullup', 'terrain'].includes(id)) return 'terrain';
+  if (['gear', 'sink', 'pullup', 'terrain', 'clearance', 'unstable', 'prox'].includes(id)) return 'terrain';
+  if (['qtready', 'calibrated', 'arrival', 'cooldown', 'interrupted'].includes(id)) return 'quantum';
+  if (['shaker', 'entry', 'fuel', 'qfuel'].includes(id)) return 'flight';
   return id === 'touchdown' || Number(id) > 0 ? 'altitude' : 'systems';
 }
 
@@ -140,6 +129,7 @@ export function announce(id, assist, preview = false) {
 export function processAudio(vehicle, session, assist) {
   const events = monitor.read(vehicle, session, settings);
   for (const id of events) announce(id, assist);
+  return events;
 }
 export function audioPanel() {
   return `<div class="volume"><label for="master">Alert volume</label><input id="master" type="range" min="0" max="100" value="${settings.volume}"><output>${settings.volume}%</output></div>

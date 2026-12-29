@@ -5,7 +5,7 @@ import { ranges } from './survival.js';
 const classes = { small: 'Small', medium: 'Medium', large: 'Large', xl: 'XL' };
 export const viewLabels = {
   side: 'Side',
-  perspective: '45°',
+  perspective: '3D',
   top: 'Top',
   dual: 'Dual',
 };
@@ -18,10 +18,15 @@ export const soundGroups = {
   terrain: 'Terrain',
   systems: 'Ship alerts',
   survival: 'Survival',
+  flight: 'Flight & fuel',
+  quantum: 'Quantum',
 };
 export function preferences(obj) {
   const cfg = obj || {};
   const data = {
+    checklist: Array.isArray(cfg.checklist)
+      ? ['gear', 'lights', 'vtol', 'coupled'].filter((k) => cfg.checklist.includes(k))
+      : [...approachDefaults.checklist],
     autoGear: bool(cfg.autoGear, approachDefaults.autoGear),
     autoDescent: bool(cfg.autoDescent, approachDefaults.autoDescent),
     altitude: Math.round(valid(cfg.altitude, 50, 3000, 500)),
@@ -84,7 +89,7 @@ export function guidancePanel(a, tab) {
         `<div class="limit-row">${toggle(id, label, !a.silent.includes(id))}<button data-say="${id}">${icon('sound', 24)} Test</button></div>`,
     )
     .join('')}</div>
- <p>Callouts follow the Audio alerts volume. Urgent warnings can interrupt routine altitude calls. Test plays the example once.</p><div class="toolbar"><button data-open="audio">Audio alerts</button></div>`;
+ <p>British English · Callouts follow the Audio alerts volume. Urgent warnings can interrupt routine altitude calls. Test plays the example once.</p><div class="toolbar"><button data-open="audio">Audio alerts</button></div>`;
   return `<div class="toolbar">${Object.entries({
     landing: 'Landing',
     survival: 'Pilot survival',

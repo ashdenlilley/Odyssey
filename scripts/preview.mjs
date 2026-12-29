@@ -15,6 +15,8 @@ export function serve(port = 0) {
     ['/', ['text/html', 'web/index.html']],
     ['/bundle.js', ['text/javascript', 'web/bundle.js']],
     ['/systems.css', ['text/css', 'web/systems.css']],
+    ['/flight.css', ['text/css', 'web/flight.css']],
+    ['/recorder.css', ['text/css', 'web/recorder.css']],
     ['/landing.css', ['text/css', 'web/landing.css']],
     ['/style.css', ['text/css', 'web/style.css']],
   ]);

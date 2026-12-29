@@ -1,7 +1,11 @@
+import { FlightRecorder } from './recorder.js';
+import { Watch, labels, Feedback } from './monitor.js';
+import { Transit, transitPanels, demoTrip, tunnel } from './quantum.js';
+import { cockpitOptions, useLayout, applyLayout, remember, layoutMenu, layoutChoice } from './layouts.js';
 import { Approach } from './approach.js';
 import { Survival, survivalLabels } from './survival.js';
 import { preferences, adjustPref, guidancePanel } from './guidance.js';
-import { landing, views, warnings, demoDescent } from './landing.js';
+import { landing, views, demoDescent } from './landing.js';
 import { observeSystems, serverBadge, weaponMarkers } from './systems.js';
 import { installGlass } from './glass.js';
 import { combat } from './combat.js';
@@ -55,8 +59,13 @@ try {
   stored = JSON.parse(localStorage.getItem('odyssey') || '{}') || {};
 } catch {}
 const approach = new Approach(),
-  survival = new Survival();
+  survival = new Survival(),
+  transit = new Transit(),
+  watch = new Watch(),
+  feedback = new Feedback();
 const s = {
+  recorder: new FlightRecorder(),
+  options: cockpitOptions(stored.cockpit),
   assist: preferences(stored.assist),
   sides: ['Power Management', 'Configuration'].map((p, i) => ({
     page: pages.includes(stored.pages?.[i]) ? stored.pages[i] : p,
@@ -85,7 +94,8 @@ function save() {
   const settings = {
     theme: s.theme,
     tracking: s.tracking,
-    pages: s.sides.map((a) => a.page),
+    pages: (s.layout?.sides ?? s.sides).map((a) => a.page),
+    cockpit: s.options,
     audio: audioPreferences(),
     assist: s.assist,
   };
@@ -116,6 +126,8 @@ function restore(profile) {
     });
     restoreAudio(prefs.audio);
     s.assist = preferences(prefs.assist);
+    s.options = cockpitOptions(prefs.cockpit);
+    s.layout = s.layoutId = undefined;
   }
   lastSettings = undefined;
   save();
@@ -143,7 +155,43 @@ function paint(id, html) {
   return true;
 }
 
-let demoTimer, boostTimer;
+window.addEventListener('pagehide', () => s.recorder.checkpoint());
+document.addEventListener('pose-change', (e) => {
+  if (!s.layoutId || s.station !== 'ship') return;
+  s.layout.pose = e.detail;
+  remember(s);
+  save();
+});
+document.addEventListener('log-update', () => {
+  if ($('log-panel')) paint('log-panel', s.recorder.modal(s));
+});
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'log-position') s.recorder.handle(s, { log: 'seek', value: e.target.value });
+});
+function cancelInputs() {
+  touch.cancel();
+  ping = null;
+  swipe = null;
+}
+let demoTimer, boostTimer, swipe;
+function flyQuantum() {
+  stopFlight();
+  const v = s.frame.vehicle.state,
+    start = performance.now();
+  transit.reset();
+  s.startQuantum = true;
+  s.frame.actor.state.operator_mode = 'QUANTUM_NAVIGATION';
+  demoTrip(v, 0);
+  demoTimer = setInterval(() => {
+    if (!s.demo || v !== s.frame.vehicle?.state) return stopFlight();
+    if (!demoTrip(v, (performance.now() - start) / 1000)) {
+      stopFlight();
+      s.demoMode = 'ship';
+      s.frame = preview('ship');
+    }
+    update();
+  }, 50);
+}
 function stopFlight() {
   clearInterval(demoTimer);
   clearTimeout(boostTimer);
@@ -168,16 +216,46 @@ function flyDemo(fast) {
 }
 function guidance(current, field) {
   const vehicle = current === 'ship' ? s.frame.vehicle?.state : null;
-  const scope = JSON.stringify([s.demo, s.session, current, vehicle?.class_name || vehicle?.name]);
+  const now = performance.now(),
+    scope = JSON.stringify([
+      s.demo,
+      s.session,
+      current,
+      vehicle?.class_name || vehicle?.name,
+      s.frame.actor?.state?.seat_name,
+    ]);
   if (s.alertScope !== scope) {
     resetAudio();
     survival.reset();
+    watch.reset();
+    feedback.reset();
     s.alertScope = scope;
   }
-  const a = (s.approach = approach.read(vehicle, s.session, s.assist));
+  useLayout(s, vehicle, cancelInputs);
+  const a = (s.approach = approach.read(
+    vehicle,
+    s.session,
+    s.assist,
+    now,
+    s.demo ? undefined : s.frame.header?.sequence,
+  ));
+  s.audioSettings = audioPreferences();
+  const debrief = s.recorder.observe(s, now);
+  if (debrief) notice(debrief);
+  if (a.events.includes('touchdown') && a.touchdown) notice('Touchdown · ' + a.touchdown.label);
   const { active, events } = survival.read(current === 'pilot' ? s.frame : null, s.session, s.assist);
-  if (!s.demo) processAudio(s.frame.vehicle?.state, s.session, s.assist);
-  for (const id of [...a.events, ...events]) announce(id, s.assist);
+  const q = vehicle?.quantum_travel;
+  if (s.startQuantum) {
+    transit.reset(scope);
+    transit.override = true;
+    s.startQuantum = false;
+  }
+  const trip = (s.trip = transit.read(q, scope, s.options.autoQuantum, a.active, now));
+  const voiceEvents = [...a.events, ...events, ...trip.events];
+  const alarms = !s.demo ? processAudio(s.frame.vehicle?.state, s.session, s.assist) : [];
+  const extra = watch.read(s, vehicle, active, [...voiceEvents, ...alarms], now);
+  for (const id of [...voiceEvents, ...extra]) announce(id, s.assist);
+  feedback.read(s);
   $('survival').hidden = !active.length;
   if (active.length)
     paint(
@@ -189,37 +267,49 @@ function guidance(current, field) {
           .join(' · ') +
         (active.length > 2 ? ' +' + (active.length - 2) : ''),
     );
-  if (a.active !== s.landing) {
+  if (a.active !== s.landing || s.quantum !== trip.visible) {
+    const wide = a.active || trip.visible;
+    s.quantum = trip.visible;
+    $('deck').dataset.quantum = String(s.quantum);
+    $('approach-left').ariaLabel = s.quantum ? 'Quantum drive' : 'Landing guidance';
+    $('approach-right').ariaLabel = s.quantum ? 'Journey' : 'Landing controls';
     s.landing = a.active;
-    touch.cancel();
-    ping = null;
+    cancelInputs();
     s.sides.forEach((side) => (side.menu = false));
     $('deck').dataset.landing = String(a.active);
-    for (const id of ['approach-left', 'approach-right', 'views']) $(id).hidden = !a.active;
-    $('meters').hidden = a.active;
+    for (const id of ['approach-left', 'approach-right', 'views']) $(id).hidden = !wide;
+    $('meters').hidden = wide;
     if (!a.active && s.flying) {
       stopFlight();
       vehicle.flight.instruments.vertical_speed_indicator = 0;
     }
     if (!a.active && s.demoMode === 'landing') s.demoMode = 'ship';
   }
-  for (const id of ['left', 'right']) $(id).hidden = field || a.active;
-  const boost = vehicle?.flight?.instruments?.boost;
-  const warning = a.warning || (boost?.critical === true || boost?.reserves === 0 ? 'boost' : null);
-  $('proximity').hidden = !warning;
-  if (warning) {
+  for (const id of ['left', 'right']) $(id).hidden = field || a.active || trip.visible;
+  $('suggestion').hidden = a.active || trip.visible || !s.suggestion;
+  const secondary = watch.active.filter((k) => k !== 'missile');
+  const warning = secondary[0];
+  $('proximity').hidden = field || !warning;
+  if (warning && !field) {
     $('proximity').dataset.warn = warning;
-    paint('proximity', warnings[warning]);
+    paint('proximity', esc(labels[warning]) + (secondary.length > 1 ? ' +' + (secondary.length - 1) : ''));
   }
   $('land').hidden = !vehicle || !!(vehicle.type && vehicle.type !== 'SPACESHIP');
-  paint('land', a.active ? icon('close', 23) + 'Exit' : icon('landing', 25) + 'Land');
+  paint('land', a.active || trip.visible ? icon('close', 23) + 'Exit' : icon('landing', 25) + 'Land');
   if (field) {
+    holo.effects(null, null, 'mono', scope);
     holo.landing(null, null);
     holo.boost(false, 0);
   }
 }
 function update() {
   observeSystems(s);
+  const night = String(s.options.night);
+  if ($('deck').dataset.night !== night) $('deck').dataset.night = night;
+  if (s.level !== s.options.brightness) {
+    s.level = s.options.brightness;
+    $('deck').style.setProperty('--night', s.level / 100);
+  }
   const current = station(s.frame);
   const timer =
     s.demo && current === 'pilot' && s.frame.actor?.state?.tracked_contract?.details?.ends_at_unix_ms;
@@ -267,8 +357,11 @@ function update() {
   if ($('station-info'))
     paint(
       'station-info',
-      $('modal').querySelector('.performance') ? performancePanel(s.frame) : shortcuts(s),
+      $('modal').querySelector('.performance')
+        ? performancePanel(s.frame, s.recorder.diagnosis)
+        : shortcuts(s),
     );
+  if (feedback.pending.size || document.querySelector('.awaiting')) feedback.highlight();
   modalStatus();
 }
 function chooseTheme(theme) {
@@ -309,6 +402,7 @@ function cockpit() {
   if ($('link').className !== linkClass) $('link').className = linkClass;
   if (holo.id !== id || (!id && s.emptyReason !== s.status + label)) {
     s.emptyReason = s.status + label;
+    s.restoreCamera = true;
     holo.load(
       id,
       !v
@@ -319,6 +413,10 @@ function cockpit() {
           ? 'No matching model'
           : 'Select a model folder',
     );
+  }
+  if (s.restoreCamera) {
+    holo.restorePose(s.layout?.pose);
+    s.restoreCamera = false;
   }
   const heading = i?.heading;
   const health = v?.health;
@@ -332,8 +430,17 @@ function cockpit() {
     v?.shields,
     s.tint,
   );
-  holo.landing(s.landing ? s.assist.view : null, s.approach.radar);
+  holo.landing(s.landing ? s.assist.view : null, s.approach.radar, s.frame.actor?.state?.location);
+  holo.effects(v, s.frame.force_feedback, $('deck').dataset.theme, s.alertScope);
   holo.boost(!s.landing && i?.boost?.engaged, i?.boost?.output);
+  if (s.quantum) {
+    tunnel($('tunnel'), v.quantum_travel.state === 'TRAVELING');
+    const parts = transitPanels(s);
+    paint('approach-left', parts.left);
+    paint('approach-right', parts.right);
+    paint('views', parts.strip);
+    return;
+  }
   if (s.landing) {
     const parts = landing(s);
     paint('approach-left', parts.left);
@@ -341,6 +448,23 @@ function cockpit() {
     paint('views', views(s.assist.view));
     return;
   }
+  $('suggestion').hidden = !s.suggestion;
+  if (s.suggestion !== s.suggested) {
+    s.suggested = s.suggestion;
+    clearTimeout(s.hideSuggestion);
+    if (s.suggestion)
+      s.hideSuggestion = setTimeout(() => {
+        s.suggestion = null;
+        $('suggestion').hidden = true;
+      }, 7500);
+  }
+  if (s.suggestion)
+    paint(
+      'suggestion',
+      `<button data-context>${esc(s.operator.replaceAll('_', ' '))} · Apply</button><button data-skip-context aria-label="Dismiss suggestion">${icon('close', 20)}</button>`,
+    );
+  const transition = String(v?.master_mode?.spooled === false);
+  if ($('readouts').dataset.transition !== transition) $('readouts').dataset.transition = transition;
   paint('weapon-markers', weaponMarkers(s.frame));
   const shields = v?.shields;
   const charge = (shields?.faces?.length ? shields.faces : [shields?.level])
@@ -360,8 +484,11 @@ function cockpit() {
   paint(
     'readouts',
     read('Velocity', Number.isFinite(speed) ? Math.round(speed / divisor) : null, unit) +
-      read(s.tracking ? 'Heading' : 'HDG · Manual', compass(heading), '°') +
-      read('Mode', v?.master_mode?.mode === 'NAVIGATION' ? 'NAV' : v?.master_mode?.mode) +
+      read('Heading', compass(heading), '°') +
+      read(
+        v?.master_mode?.spooled === false ? 'Switching' : v?.master_mode?.spooled ? 'Mode ready' : 'Mode',
+        v?.master_mode?.mode === 'NAVIGATION' ? 'NAV' : v?.master_mode?.mode,
+      ) +
       read('G-force', i?.g_meter?.current?.toFixed(1), 'G'),
   );
   paint(
@@ -380,12 +507,16 @@ function cockpit() {
 }
 function modalStatus() {
   if ($('signals')) paint('signals', signals(withDemoPower(s), holo.id));
+  if ($('log-panel')) paint('log-panel', s.recorder.modal(s));
+  if ($('warnings-panel')) paint('warnings-panel', watch.panel());
+  if ($('cockpit-panel')) paint('cockpit-panel', layoutMenu(s));
   showLink(s);
 }
 function isolateDialog(open) {
   for (const region of document.querySelectorAll('#deck > section')) region.inert = open;
 }
 function dismiss() {
+  s.recorder.live();
   isolateDialog(false);
   $('modal').hidden = true;
   $('modal').replaceChildren();
@@ -394,6 +525,7 @@ function examples() {
   return `<div class="toolbar examples"><span>Demo</span>${[
     ['ship', 'Cockpit'],
     ['landing', 'Landing'],
+    ['quantum', 'Quantum'],
     ['pilot', 'On foot'],
     ['eva', 'EVA'],
     ['gunner', 'Gunner'],
@@ -409,7 +541,19 @@ function examples() {
 function open(view, initial) {
   let html = '',
     caption;
-  if (view === 'signals') {
+  if (view !== 'log') s.recorder.live();
+  if (view === 'cockpit') {
+    caption = 'Cockpit preferences';
+    s.layoutTab = 'deck';
+    s.slot = 0;
+    html = '<div id="cockpit-panel"></div>';
+  } else if (view === 'warnings') {
+    caption = 'Alert history · Current seat';
+    html = '<div id="warnings-panel"></div>';
+  } else if (view === 'log') {
+    caption = 'Flight log · ' + (s.demo ? 'Demo' : 'Session');
+    html = '<div id="log-panel"></div>';
+  } else if (view === 'signals') {
     caption = 'Telemetry · Signals';
     html = '<div class="scroll" id="signals"></div>';
   } else if (view === 'model') {
@@ -440,15 +584,15 @@ function open(view, initial) {
     html = '<div id="key-editor"></div>';
   } else if (view === 'displays') {
     caption = 'Enforce display';
-    html = `<div id="monitor-settings">${displaySettings(s.displays, s.windows)}</div>`;
+    html = `<div id="monitor-settings">${displaySettings(s.displays, s.windows, s.cursorStatus)}</div>`;
     if (s.windows) send('displays');
   } else if (view === 'settings') {
     caption = `Odyssey ${appInfo.version} · Settings`;
     html = `<div class="toolbar"><button data-open="link">${icon('link')} Telemetry</button><button data-open="model">${icon('hull')} Ship model</button><button data-open="guidance">${icon('landing')} Guidance</button><button data-full>${icon('full')} Fullscreen</button></div>
-      <div class="toolbar"><button data-open="keys">${icon('keyboard')} Key bindings</button><button data-open="audio">${icon('sound')} Audio alerts</button><button data-open="displays">${icon(s.displays?.pinned ? 'lock' : 'display')} Enforce display</button></div>
+      <div class="toolbar"><button data-open="keys">${icon('keyboard')} Key bindings</button><button data-open="audio">${icon('sound')} Audio alerts</button><button data-open="cockpit">${icon('hull')} Cockpit</button><button data-open="displays">${icon(s.displays?.pinned ? 'lock' : 'display')} Enforce display</button></div>
       <div class="palette-title"><h3>Manufacturer theme · ${s.theme ? 'Locked' : 'Automatic'} / ${makers[$('deck').dataset.theme] || 'Mono'}</h3><button data-theme-id="mono" aria-pressed="${s.theme === 'mono'}" class="${s.theme === 'mono' ? 'selected' : ''}">Monochrome</button></div><div class="brands">${['', ...themes].map((k) => `<button data-theme-id="${k}" class="${s.theme === k ? 'selected' : ''}" aria-pressed="${s.theme === k}">${k ? `<i data-swatch="${k}"></i>` : icon('reset', 23)}${makers[k] || 'Automatic'}</button>`).join('')}</div>
       <div class="toolbar"><button data-track class="${s.tracking ? 'selected' : ''}">Follow heading · ${s.tracking ? 'On' : 'Off'}</button><button data-reset>${icon('reset')} Reset view</button>
-      ${native ? '<button data-exit>Exit Odyssey</button>' : ''}</div>
+      <button data-open="log">Flight log</button><button data-open="warnings">Alert history</button>${native ? '<button data-exit>Exit Odyssey</button>' : ''}</div>
       ${s.demo ? examples() : ''}`;
   } else {
     caption = 'Telemetry';
@@ -461,7 +605,7 @@ function open(view, initial) {
   const back =
     view === 'signals'
       ? 'link'
-      : ['keys', 'audio', 'displays', 'guidance'].includes(view)
+      : ['keys', 'audio', 'displays', 'guidance', 'cockpit', 'warnings', 'log'].includes(view)
         ? 'settings'
         : null;
   const nav = back
@@ -551,6 +695,8 @@ function trigger(id, keyboard, hold_ms) {
   if (keyboard ? !s.keys.includes(id) : !s.api.some((a) => a.name === id))
     return notice('Action unavailable');
   if (!keyboard && !s.enabled) return open('link');
+  feedback.sent(s, id, notice, () => feedback.highlight());
+  feedback.highlight();
   send('trigger', { name: id, keyboard, session: s.session, hold_ms });
 }
 // A charged radar ping is one SDK call on release. Never hold a Windows key.
@@ -589,6 +735,17 @@ function guardMouse(e) {
 for (const type of ['pointerenter', 'pointermove'])
   document.addEventListener(type, guardMouse, { capture: true, passive: true });
 document.addEventListener('pointerdown', (e) => {
+  const region = e.target.closest('.mfd .body');
+  if (
+    region &&
+    !region.closest('[inert]') &&
+    !e.target.closest('canvas,input,[data-screen="menu"]') &&
+    (!e.isTrusted || e.isPrimary)
+  ) {
+    const scroll = e.target.closest('.scroll');
+    if (!scroll || scroll.scrollWidth <= scroll.clientWidth + 2)
+      swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, region };
+  }
   const target = e.target.closest('[data-quick="ping"]');
   if (target)
     ping = {
@@ -599,9 +756,42 @@ document.addEventListener('pointerdown', (e) => {
     };
 });
 document.addEventListener('pointerup', (e) => {
+  if (swipe?.id === e.pointerId) {
+    const { region, x, y } = swipe;
+    swipe = null;
+    const dx = e.clientX - x,
+      dy = e.clientY - y;
+    if (
+      region.isConnected &&
+      Math.abs(dx) > Math.max(1.6 * Math.abs(dy), (92 * $('deck').getBoundingClientRect().width) / 2560)
+    ) {
+      const fav = s.layout.pages;
+      ping = null;
+      if (e.isTrusted) {
+        const block = (ev) => {
+          ev.stopImmediatePropagation();
+          ev.preventDefault();
+        };
+        document.addEventListener('click', block, { capture: true, once: true });
+        setTimeout(() => document.removeEventListener('click', block, true), 150);
+      }
+      if (!fav.length) return;
+      const side = s.sides[region.closest('.mfd').id === 'left' ? 0 : 1],
+        k = fav.indexOf(side.page);
+      side.page = fav[((k < 0 && dx > 0 ? 0 : k) + (dx > 0 ? -1 : 1) + fav.length) % fav.length];
+      side.menu = false;
+      remember(s, side);
+      s.suggestion = null;
+      save();
+      update();
+      region.querySelectorAll('.scroll').forEach((el) => (el.scrollTop = 0));
+      return;
+    }
+  }
   if (ping?.id === e.pointerId) ping.ms = Math.round(performance.now() - ping.start);
 });
 document.addEventListener('pointercancel', (e) => {
+  if (swipe?.id === e.pointerId) swipe = null;
   if (ping?.id === e.pointerId) ping = null;
 });
 document.addEventListener('click', (e) => {
@@ -612,10 +802,31 @@ document.addEventListener('click', (e) => {
     container = b.closest('.mfd'),
     side = s.sides[container?.id === 'left' ? 0 : 1];
   if (b.closest('#key-editor,.alert-row')) return;
+  if ('cursor' in d) return send('display_cursor', { enabled: s.displays.cursor === false });
   if ('guard' in d) return send('display_mouse', { enabled: !s.displays.mouse });
   if ('pin' in d) return send('pin_display', { id: d.pin });
   if ('rescan' in d) return send('displays');
   if (d.open) return open(d.open);
+  if (s.recorder.handle(s, d)) return update();
+  if (d.choice) {
+    layoutChoice(s, d.choice, notice);
+    update();
+    save();
+    return;
+  }
+  if ('context' in d) {
+    cancelInputs();
+    applyLayout(s);
+    return update();
+  }
+  if ('skipContext' in d) {
+    s.suggestion = null;
+    return update();
+  }
+  if ('transit' in d) {
+    transit.override = true;
+    return update();
+  }
   if ('pilotAlert' in d) return open('guidance', 'survival');
   if (d.say) {
     armAudio();
@@ -625,6 +836,8 @@ document.addEventListener('click', (e) => {
         terrain: 'pullup',
         systems: 'boost',
         survival: 'oxygen',
+        flight: 'shaker',
+        quantum: 'qtready',
       }[d.say],
       s.assist,
       true,
@@ -638,6 +851,10 @@ document.addEventListener('click', (e) => {
     return update();
   }
   if ('land' in d) {
+    if (s.quantum) {
+      transit.override = false;
+      return update();
+    }
     if (s.flying) {
       stopFlight();
       // Do not leave a frozen high sink rate behind the dismissed demo.
@@ -730,13 +947,14 @@ document.addEventListener('click', (e) => {
       connected: false,
       status: 'demo',
       demoMode: d.example || 'ship',
-      frame: preview(d.example === 'landing' ? 'ship' : d.example || 'ship'),
+      frame: preview(['landing', 'quantum'].includes(d.example) ? 'ship' : d.example || 'ship'),
       manual: '',
       enabled: false,
       api: [],
     });
     dismiss();
   }
+  if (s.demo && d.example === 'quantum') flyQuantum();
   if (s.demo && d.example === 'landing') flyDemo('fast' in d);
   if ('model' in d) {
     s.manual = d.model;
@@ -753,7 +971,6 @@ document.addEventListener('click', (e) => {
   }
   if ('track' in d) {
     s.tracking = !s.tracking;
-    holo.reset();
     dismiss();
   }
   if ('menu' in d) side.menu = !side.menu;
@@ -762,6 +979,10 @@ document.addEventListener('click', (e) => {
     side.menu = false;
   }
   if (d.tab) side.tab = d.tab;
+  if (d.tab || d.step || d.bank || d.page) {
+    remember(s, side);
+    s.suggestion = null;
+  }
   if (d.page || d.step || d.tab)
     container.querySelectorAll('.scroll').forEach((el) => (el.scrollTop = el.scrollLeft = 0));
   if (d.toggle) {
@@ -804,9 +1025,14 @@ window.odyssey = (event, data) => {
     update();
     return;
   }
+  if (event === 'cursor_status') {
+    s.cursorStatus = data;
+    if ($('cursor-status')) $('cursor-status').textContent = data;
+    return;
+  }
   if (event === 'displays') {
     s.displays = data;
-    if ($('monitor-settings')) paint('monitor-settings', displaySettings(data, s.windows));
+    if ($('monitor-settings')) paint('monitor-settings', displaySettings(data, s.windows, s.cursorStatus));
     return;
   }
   if (event === 'profile') {
@@ -861,10 +1087,19 @@ window.odyssey = (event, data) => {
     if (['FRONT_END', 'LOADING'].includes(frame.game?.state))
       frame = { game: frame.game, header: frame.header };
     if (changed || frame.game?.menu_open !== s.frame.game?.menu_open) {
-      touch.cancel();
-      ping = null;
+      cancelInputs();
+      feedback.reset();
+    }
+    if (
+      frame !== s.frame &&
+      frame.events?.events?.some((e) => ['ACTOR_ENTER_SEAT', 'ACTOR_LEAVE_SEAT'].includes(e.type))
+    ) {
+      cancelInputs();
+      feedback.reset();
+      s.layoutId = null;
     }
     if (!connected || changed) {
+      s.lastResult = null;
       s.enabled = false;
       ping = null;
     }
@@ -890,6 +1125,7 @@ window.odyssey = (event, data) => {
 
     if (data.result && s.lastResult !== data.result.id) {
       s.lastResult = data.result.id;
+      if (!data.result.ok) feedback.reset();
       notice(data.result.message || (data.result.ok ? 'Action received' : 'Action rejected'));
     }
   }

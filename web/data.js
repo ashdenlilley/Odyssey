@@ -43,7 +43,7 @@ export const slug = (s) =>
     .normalize('NFKD')
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
-export const words = (s) => String(s || '').replaceAll('_', ' ');
+export const words = (s) => String(s ?? '').replaceAll('_', ' ');
 export const title = (id) =>
   words(id?.slice(id.indexOf('_') + 1))
     .toUpperCase()
@@ -183,8 +183,6 @@ export function sample() {
           state: 'IDLE',
           spool_ratio: 0,
           calibration_ratio: 0,
-          destination: { display_name: 'Port Tressler' },
-          remaining_distance_m: 12400283,
         },
       },
     },

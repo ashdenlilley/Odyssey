@@ -35,13 +35,16 @@ export class ShipProfile {
     box[4] = Math.min(box[4], z);
     box[5] = Math.max(box[5], z);
   }
-  fit(tilt, yaw, distance, offset, roll = 0) {
+  fit(tilt, yaw, distance, offset, roll = 0, pitch = tilt) {
     const cy = distance * Math.sin(tilt),
       cz = distance * Math.cos(tilt);
     const cos = Math.cos(yaw),
       sin = Math.sin(yaw);
     const cRoll = Math.cos(roll),
       sRoll = Math.sin(roll);
+    // Express the freely tumbling hull in the elevated compass frame.
+    const ct = Math.cos(pitch - tilt),
+      st = Math.sin(pitch - tilt);
     let scale = 1;
     // Rays from the eye through each box corner must intersect both glass
     // rim planes inside their discs. Solve that quadratic for hull scale.
@@ -60,9 +63,11 @@ export class ShipProfile {
           // Bank about the ship's local fore-aft axis inside the shield
           // compass. Its wall stays upright for all inspection angles.
           const x = cRoll * bx - sRoll * by;
-          const y = sRoll * bx + cRoll * by;
+          const bank = sRoll * bx + cRoll * by;
+          const depth = cos * z - sin * x;
+          const y = ct * bank - st * depth;
           const px = u * (cos * x + sin * z);
-          const pz = u * (cos * z - sin * x) - cz * y;
+          const pz = u * (st * bank + ct * depth) - cz * y;
           const a = px * px + pz * pz - r * r * y * y;
           const b = z0 * pz + r * r * cy * y;
           if ((a * scale + 2 * b) * scale + c > 0) scale = -c / (b + Math.sqrt(b * b - a * c));
@@ -70,6 +75,23 @@ export class ShipProfile {
       }
     }
     return scale;
+  }
+  // Solve y*s / (1-z*s/distance) <= halfHeight for each signed corner.
+  // Width is always sufficient at the default zoom on this wide display.
+  fitOpen(rotation, distance, halfHeight) {
+    const m = new T.Matrix4().makeRotationFromQuaternion(rotation).elements;
+    let height = halfHeight;
+    for (const box of this.boxes) {
+      for (let i = 0; i < 8; i++) {
+        const x = box[i & 1],
+          y = box[2 + ((i >> 1) & 1)],
+          z = box[4 + (i >> 2)];
+        const up = m[1] * x + m[5] * y + m[9] * z;
+        const depth = m[2] * x + m[6] * y + m[10] * z;
+        height = Math.max(height, Math.abs(up) + (depth * halfHeight) / distance);
+      }
+    }
+    return halfHeight / height;
   }
 }
 // The upper lip flares out, with a slight crown between the two glass edges.
@@ -118,19 +140,25 @@ function material(width, height, hull) {
     uniforms: {
       hull: { value: hull },
       charges: { value: new T.Vector4() },
+      wave: { value: new T.Vector4(0, 0, 0, 0) },
+      fracture: { value: new T.Vector4(0, 0, 0, 0) },
+      energy: { value: 1 },
       tint: { value: new T.Vector3() },
       halfSize: { value: new T.Vector2(0, halfHeight) },
       center: { value: new T.Vector2(width / 2, height / 2) },
     },
     vertexShader: `
       attribute vec3 surface;
-      uniform vec4 charges;
+      uniform vec4 charges, wave, fracture;
       varying vec3 eye, n;
       varying vec2 local;
-      varying float charge;
+      varying float charge, pulse, split;
       void main(){
         local=surface.xy;
-        charge=charges[int(surface.z)];
+        int face=int(surface.z);
+        charge=charges[face];
+        pulse=wave[face];
+        split=fracture[face];
         vec4 p=modelViewMatrix*vec4(position,1.);
         eye=-p.xyz;
         n=normalMatrix*normal;
@@ -140,9 +168,10 @@ function material(width, height, hull) {
       uniform vec2 halfSize,center;
       uniform sampler2D hull;
       uniform vec3 tint;
+      uniform float energy;
       varying vec3 eye,n;
       varying vec2 local;
-      varying float charge;
+      varying float charge, pulse, split;
       float lobe(float position,float width){
         float f=position/width;
         return 1./(1.+f*f);
@@ -199,7 +228,32 @@ function material(width, height, hull) {
         color+=light*(.27*lines+.29*circles+ghost+caustic*.26);
         float alpha=.22+.075*vertical+.12*abs(vertical)+reflected+.49*fresnel;
         alpha+=.51*bevel+.38*rim+.19*inner+.21*caustic+.30*ghost;
-        gl_FragColor=vec4(color,coverage*strength*clamp(alpha,.15,.97));
+        // The packet supplies a face, never an impact coordinate. Spread
+        // loss over the full plate and sweep recharge from bottom to top.
+        if(pulse>0.) {
+          float band=lobe(vertical-1.15+2.3*pulse,.17);
+          color+=vec3(.42,1.,.83)*(.2*pulse+.75*band);
+          alpha+=.44*band;
+        } else if(pulse<0.) {
+          color+=vec3(1.,.32,.16)*(-pulse)*(.48+.86*polished);
+          strength=max(strength,-.8*pulse);
+        }
+        if(split>0.) {
+          // Fracture in each panel's own curved surface coordinates.
+          vec2 uv=local*vec2(17.,14.);
+          uv.x+=.47*uv.y;
+          uv+=.14*sin(uv.yx*3.);
+          vec2 cell=floor(uv);
+          float side=fract(sin(dot(cell,vec2(47.1,23.6)))*3793.);
+          vec2 f=fract(uv);
+          float seam=abs(f.x-mix(f.y,1.-f.y,step(.5,side)));
+          float crack=min(seam,min(f.y,1.-f.y));
+          float edge=1.-smoothstep(.01,.065,crack);
+          color+=vec3(1.,.67,.36)*split*edge;
+          alpha+=edge*.6;
+          strength*=mix(1.,.16+.84*step(side,split),4.*split*(1.-split));
+        }
+        gl_FragColor=vec4(color,coverage*strength*energy*clamp(alpha,.15,.97));
       }`,
   });
 }
@@ -236,7 +290,7 @@ export class ShieldGlass {
   }
   // Follow the local sector normal in screen space. Keep labels upright
   // and inset diagonals to leave room for the corner instrument readouts.
-  labels(yaw) {
+  labels(yaw, inverted = false) {
     if (!this.object.visible) return;
     const sectors = document.querySelectorAll('#faces .sector, .self .sector');
     for (const el of sectors) {
@@ -245,7 +299,7 @@ export class ShieldGlass {
       if (!text || !Number.isInteger(i)) continue;
       const angle = this.count === 1 ? 0 : angles[i] - yaw;
       const x = Math.sin(angle),
-        y = -Math.cos(angle);
+        y = -Math.cos(angle) * (inverted && this.count !== 1 ? -1 : 1);
       const px = Math.round(x * (346 - 150 * y * y));
       let py = y * (225 - 28 * x * x) + 7;
       if (py < -120 && el.closest('.self')) {

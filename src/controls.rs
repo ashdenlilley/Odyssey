@@ -22,12 +22,24 @@ const EXTRA: &str = "
     coolers_up coolers_down life_support_up life_support_down radar_up radar_down
     quantum_up quantum_down tractors_up tractors_down";
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Config {
     enabled: bool,
     restore_focus: bool,
     bindings: Chords,
+}
+
+// A missing legacy option or unreadable key file must not silently disable
+// the separate touch layer. Leave shortcuts off until validation succeeds.
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            restore_focus: true,
+            bindings: Chords::new(),
+        }
+    }
 }
 
 impl Config {
@@ -485,6 +497,17 @@ mod tests {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ))
+    }
+
+    #[test]
+    fn fallback_preserves_focus_without_enabling_keys() {
+        for c in [Controls::default(), Controls::parse("{}").unwrap()] {
+            assert!(c.config.restore_focus);
+            assert!(!c.config.enabled);
+            assert!(c.bindings.is_empty());
+        }
+        let disabled = Controls::parse(r#"{"restore_focus":false}"#).unwrap();
+        assert!(!disabled.config.restore_focus);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import { esc, icon } from './graphics.js';
 
-export function displaySettings(displays, windows) {
+export function displaySettings(displays, windows, status) {
   if (!windows || displays?.supported === false)
     return '<p>Display enforcement is available in the Windows application. Choose a monitor there to keep Odyssey fullscreen above ordinary windows.</p>';
   if (!displays) return '<p>Reading connected displays…</p>';
@@ -24,7 +24,9 @@ export function displaySettings(displays, windows) {
         .join('') || '<p>No extended display found. Check Windows display settings.</p>'
     }</div>
     <div class="toolbar"><button data-guard aria-pressed="${displays.mouse}" class="${displays.mouse ? 'selected' : ''}">${icon('mouse', 25)} Keep mouse off pinned display · ${displays.mouse ? 'On' : 'Off'}</button></div>
+    <div class="toolbar"><button data-cursor aria-pressed="${displays.cursor !== false}" class="${displays.cursor === false ? '' : 'selected'}">Cursor recovery · ${displays.cursor === false ? 'Off' : 'On'}</button></div>
+    <p>${displays.cursor === false ? 'Cursor recovery disabled.' : `Last check · <span id="cursor-status">${esc(status || 'Awaiting a protected touch in game')}</span>`}</p>
     <div class="toolbar"><button data-pin="" ${!pinned ? 'disabled' : ''}>${icon('unlock')} Unlock display</button>
     <button data-rescan>${icon('reset')} Refresh</button></div>
-    <p>Mouse protection works while piloting or gunning with Star Citizen focused. Touch stays available. Use odyssey.exe --windowed to bypass the lock at startup.</p>`;
+    <p>Mouse exclusion applies in flight. Cursor recovery asks the focused game to reselect its cursor if the Windows arrow appears after touch. Requires Keep game focused and live gameplay.</p>`;
 }

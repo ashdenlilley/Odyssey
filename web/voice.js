@@ -25,6 +25,18 @@ import call23 from './audio/voice/fast.wav';
 import call24 from './audio/voice/air.wav';
 import call25 from './audio/voice/downed.wav';
 import call26 from './audio/voice/dead.wav';
+import call27 from './audio/voice/clearance.wav';
+import call28 from './audio/voice/unstable.wav';
+import call29 from './audio/voice/prox.wav';
+import call30 from './audio/voice/shaker.wav';
+import call31 from './audio/voice/qtready.wav';
+import call32 from './audio/voice/calibrated.wav';
+import call33 from './audio/voice/arrival.wav';
+import call34 from './audio/voice/interrupted.wav';
+import call35 from './audio/voice/cooldown.wav';
+import call36 from './audio/voice/fuel.wav';
+import call37 from './audio/voice/qfuel.wav';
+import call38 from './audio/voice/entry.wav';
 export const voice = {
   500: call0,
   100: call1,
@@ -53,4 +65,16 @@ export const voice = {
   air: call24,
   downed: call25,
   dead: call26,
+  clearance: call27,
+  unstable: call28,
+  prox: call29,
+  shaker: call30,
+  qtready: call31,
+  calibrated: call32,
+  arrival: call33,
+  interrupted: call34,
+  cooldown: call35,
+  fuel: call36,
+  qfuel: call37,
+  entry: call38,
 };

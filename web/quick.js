@@ -41,33 +41,44 @@ function hint(s, id) {
   if (s.api.some((a) => a.name === actions[id])) return 'SDK';
   return chord ? 'Keys off' : 'Set key';
 }
-function liveState(s, id) {
+export function liveState(s, id) {
   const v = s.frame.vehicle?.state;
   if (id === 'countermeasures' || id === 'noise') {
     const kind = id === 'noise' ? 'NOISE' : 'DECOY';
     return charges(s.frame.weapons, kind)?.amount;
   }
   if (!v) return;
-  if (id === 'gear' || id === 'vtol') return v.flight?.state?.[id] === 'DEPLOYED';
-  if (id === 'doors') return v.doors?.open_state === 'OPENED';
-  if (id === 'lock') return v.doors?.lock_state === 'LOCKED';
+  if (id === 'gear' || id === 'vtol') return v.flight?.state?.[id];
+  if (['doors', 'open_doors', 'close_doors'].includes(id)) return v.doors?.open_state;
+  if (['lock', 'lock_doors', 'unlock_doors'].includes(id)) return v.doors?.lock_state;
   if (id === 'lights') return v.lights_enabled;
-  if (id === 'cruise') return v.flight?.settings?.ifcs_cruise_mode?.active;
-  return v.power?.[id === 'shields' ? 'shield_generators' : id];
+  const f = v.flight?.settings;
+  const flag =
+    f?.['ifcs_' + (id === 'cruise' ? 'cruise_mode' : id)] ??
+    f?.[id] ??
+    s.frame.weapons?.settings?.[id === 'gimbal' ? 'gimbals_locked' : id];
+  if (flag != null) return typeof flag === 'boolean' ? flag : flag.active;
+  return v.power?.[{ shields: 'shield_generators', power: 'powerplants' }[id] || id];
 }
 export function quick(s, side) {
-  const systems = side.bank === 'systems';
+  const systems = side.bank === 'systems',
+    pinned = side.bank === 'pinned';
   return `<div class="tabs quick-tabs">
-    <button data-bank="flight" class="${!systems ? 'selected' : ''}">Flight</button>
+    <button data-bank="flight" class="${!systems && !pinned ? 'selected' : ''}">Flight</button>
     <button data-bank="systems" class="${systems ? 'selected' : ''}">Systems</button>
-    <button data-open="keys" aria-label="Key bindings">${icon('gear', 26)} Keys</button>
-    </div><div class="quick-grid ${systems ? 'systems' : ''}" >${(systems ? ids.slice(12) : ids.slice(0, 12))
+    <button data-bank="pinned" class="${pinned ? 'selected' : ''}">Pinned</button><button data-open="keys" aria-label="Key bindings">${icon('gear', 26)} Keys</button>
+    </div><div class="quick-grid ${systems ? 'systems' : pinned ? 'pinned' : ''}" >${(pinned
+      ? s.layout.keys
+      : systems
+        ? ids.slice(12)
+        : ids.slice(0, 12)
+    )
       .map((id) => {
         const [label, glyph] = commands[id],
-          value = liveState(s, id),
+          value = /^(?:open|close|lock|unlock)_/.test(id) ? null : liveState(s, id),
           key = hint(s, id);
-        return `<button type="button" class="quick-key ${value === true ? 'lit' : ''}" data-quick="${id}" title="${esc(label)} · ${esc(key)}">
-        ${typeof value === 'number' ? `<b>${value}</b>` : ''}
+        return `<button type="button" class="quick-key ${[true, 'DEPLOYED', 'OPENED', 'LOCKED'].includes(value) ? 'lit' : ''}" data-quick="${id}" title="${esc(label)} · ${esc(key)}">
+        ${typeof value === 'number' ? `<b>${value}</b>` : typeof value === 'string' && value !== 'UNSPECIFIED' ? `<b class="state-label">${esc(value)}</b>` : ''}
         ${icon(glyph, 36)}
         <strong>${label}</strong><span class="${key.length > 14 ? 'compact' : ''}">${esc(key)}</span>
       </button>`;

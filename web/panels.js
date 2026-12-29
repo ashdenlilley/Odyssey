@@ -2,6 +2,7 @@ import { readinessLabel, readyCount, performanceGraphs } from './systems.js';
 import { power, powerState, withDemoPower } from './power.js';
 export { withDemoPower };
 import { compass, fuelPercent, universeClock, intensity } from './instruments.js';
+import { charges } from './combat.js';
 import { quick } from './quick.js';
 import { esc, icon, meter, faces, pct, damage } from './graphics.js';
 import { words } from './data.js';
@@ -24,6 +25,7 @@ export const pages = [
   'Performance',
   'QCK',
   'Controls',
+  'LOG',
   'Off',
 ];
 
@@ -134,19 +136,26 @@ function settings(s, side) {
   const rowsFor = (tab) =>
     (config[tab] || ifcs)
       .map(([id, name]) => {
-        let state;
+        let state,
+          detail = '',
+          readOnly = false;
         if (tab === 'Vehicle') {
           const [key, on] = switches[id];
           const value = property(v, key);
-          state = on ? choose(value, on) : value;
+          if (value === 'UNSPECIFIED') return '';
+          if (on && value != null) detail = words(value);
+          const moving = ['DEPLOYING', 'RETRACTING'].includes(value);
+          readOnly = moving;
+          state = moving ? 'mixed' : on ? choose(value, on) : value;
         } else if (tab === 'Gunnery') state = g?.[id === 'gimbal' ? 'gimbals_locked' : id];
         else if (tab === 'IFCS') {
           const flag = f?.['ifcs_' + (id === 'cruise' ? 'cruise_mode' : id)];
-          state = typeof flag === 'boolean' ? flag : flag?.enabled ? flag.active : null;
+          readOnly = flag?.enabled === false;
+          state = typeof flag === 'boolean' ? flag : flag?.active;
         } else state = f?.[id];
-        if (state == null) return '';
-        return `<button class="switch-row" data-toggle="${id}" role="switch" aria-checked="${state}" ${!s.demo && !s.available(id) ? 'disabled' : ''}>
-      ${icon('arrow', 21)}<span>${name}</span><i></i></button>`;
+        if (typeof state !== 'boolean' && state !== 'mixed') return '';
+        return `<button class="switch-row" data-toggle="${id}" role="switch" aria-checked="${state}" ${readOnly || (!s.demo && !s.available(id)) ? 'disabled' : ''}>
+      ${icon('arrow', 21)}<span>${name} ${detail ? `<small>${esc(detail)}</small>` : ''}</span><i></i></button>`;
       })
       .join('');
   const valid = tabs.filter((t) => rowsFor(t));
@@ -155,7 +164,9 @@ function settings(s, side) {
   return (
     (valid.length > 1
       ? `<div class="tabs">${valid.map((t) => `<button class="${t === tab ? 'selected' : ''}" data-tab="${t}">${t}</button>`).join('')}</div>`
-      : headline(tab)) + `<div class="scroll options" data-scroll="${tab}">${rowsFor(tab)}</div>`
+      : side.page === tab
+        ? ''
+        : headline(tab)) + `<div class="scroll options" data-scroll="${tab}">${rowsFor(tab)}</div>`
   );
 }
 export function demoToggle(frame, key) {
@@ -169,7 +180,8 @@ export function demoToggle(frame, key) {
     const f = v.flight.settings,
       g = frame.weapons.settings;
     const setting = f['ifcs_' + (key === 'cruise' ? 'cruise_mode' : key)];
-    if (setting) setting.active = !setting.active;
+    if (typeof setting === 'boolean') f['ifcs_' + (key === 'cruise' ? 'cruise_mode' : key)] = !setting;
+    else if (setting) setting.active = !setting.active;
     else if (key in f) f[key] = !f[key];
     else {
       const id = key === 'gimbal' ? 'gimbals_locked' : key;
@@ -214,14 +226,21 @@ function status(s, shield) {
   const v = s.frame.vehicle?.state,
     w = s.frame.weapons;
   if (!v) return '';
-  const cm = (w?.countermeasures || []).map((c) => esc(c.type) + ' ' + c.amount).join('　');
+  const cm = ['DECOY', 'NOISE']
+    .map((type) => [type, charges(w, type)?.amount])
+    .filter(([, n]) => n != null)
+    .map(([type, n]) => type + ' ' + n)
+    .join('　');
   const captions = shield
     ? [
         ['Shields', percent(v.shields?.level)],
         ['Hull', percent(v.health)],
       ]
     : [
-        ['Gimbal', w?.settings ? (w.settings.gimbals_locked ? 'Lock' : 'Man') : null],
+        [
+          'Gimbal',
+          w?.settings?.gimbals_locked == null ? null : w.settings.gimbals_locked ? 'Locked' : 'Manual',
+        ],
         ['Group', w?.preset_name],
       ];
   return `<div class="self">
@@ -312,11 +331,13 @@ function content(s, side) {
     case 'Flight':
       return stats([
         ['Master mode', v?.master_mode?.mode],
+        ['Mode ready', rule(v?.master_mode?.spooled)],
+        ['G-safe', rule(v?.flight?.settings?.ifcs_g_safe?.active)],
         ['Operator', a?.operator_mode],
         ['Speed', fmt(i?.speed, 1), 'm/s'],
         ['Heading', compass(i?.heading), '°'],
         ['Altitude', fmt(i?.altitude), 'm'],
-        ['Radar altitude', fmt(i?.radar_altitude), 'm'],
+        ['Radar altitude', fmt(s.approach?.radar), 'm'],
         ['Vertical speed', fmt(i?.vertical_speed_indicator, 1), 'm/s'],
         ['Boost', percent(i?.boost?.reserves)],
         ['Boost active', rule(i?.boost?.engaged)],
@@ -324,32 +345,45 @@ function content(s, side) {
         ['Transformation', v?.flight?.state?.transformation],
         ['G-force', fmt(i?.g_meter?.current, 1), 'G'],
         ['Peak', fmt(i?.g_meter?.max, 1), 'G'],
-        ['Hydrogen', percent(i?.hydrogen_fuel)],
+        ['Hydrogen', fuelPercent(i?.hydrogen_fuel)],
+        ['H₂ endurance', s.recorder?.endurance],
+        ['H₂ burn', s.recorder?.burnRate],
         ['Quantum fuel', fuelPercent(i?.quantum_fuel)],
-        ['Atmosphere', fmt(i?.atmospheric_density, 3), 'kg/m³'],
+        ['Atmosphere', fmt(i?.atmospheric_density, 4), 'kg/m³'],
+        ['Density trend', s.densityTrend],
       ]);
     case 'Quantum Travel':
-      return stats([
-        ['Quantum fuel', fuelPercent(i?.quantum_fuel)],
-        ['Drive', q?.state],
-        ['Destination', q?.destination?.display_name],
-        ['Spool', percent(q?.spool_ratio)],
-        ['Calibration', percent(q?.calibration_ratio)],
-        ['Remaining', q?.remaining_distance_m == null ? null : fmt(q.remaining_distance_m / 1000, 1), 'km'],
-        ['ETA', fmt(q?.eta_seconds), 's'],
-      ]);
+      return (
+        (q ? '<button class="expand-qt" data-transit>Expand quantum view</button>' : '') +
+        stats([
+          ['Quantum fuel', fuelPercent(i?.quantum_fuel)],
+          ['Drive', q?.state],
+          ['Destination', q?.destination?.display_name],
+          ['Spool', percent(q?.spool_ratio)],
+          ['Calibration', percent(q?.calibration_ratio)],
+          ['Remaining', q?.remaining_distance_m == null ? null : fmt(q.remaining_distance_m / 1000, 1), 'km'],
+          ['ETA', fmt(q?.eta_seconds), 's'],
+        ])
+      );
     case 'Pilot Vitals':
       return stats([
         ['Heart rate', fmt(t?.heart_rate), 'bpm'],
         ...['health', 'oxygen', 'hunger', 'thirst'].map((k) => [
-          words(k),
-          t?.[k]?.max ? pct(t[k].current / t[k].max) : null,
+          { oxygen: 'Blood oxygen', hunger: 'Nutrition', thirst: 'Hydration' }[k] || words(k),
+          t?.[k]?.max > 0 && Number.isFinite(t[k].current) ? pct(t[k].current / t[k].max) : null,
         ]),
         ['Core temperature', fmt(t?.body_temperature?.current, 1), '°C'],
         ['Gravity', fmt(t?.gravity, 2), 'G'],
         ['Pressure', fmt(t?.pressure, 2), 'atm'],
         ['Outside', fmt(f.actor?.environment?.external_temperature, 1), '°C'],
-        ['Breathable', rule(f.actor?.environment?.breathable_atmosphere)],
+        [
+          'Breathable',
+          f.actor?.environment?.breathable_atmosphere == null
+            ? null
+            : f.actor.environment.breathable_atmosphere
+              ? 'Yes'
+              : 'No',
+        ],
       ]);
     case 'Navigation':
       return stats([
@@ -368,7 +402,12 @@ function content(s, side) {
             ['Mission', c.title],
             ['Client', c.giver_name],
             ['Objective', c.current_objective?.text],
-            ['Progress', c.objectives_completed + ' / ' + c.objectives_total],
+            [
+              'Progress',
+              c.objectives_total > 0 && Number.isFinite(c.objectives_completed)
+                ? c.objectives_completed + ' / ' + c.objectives_total
+                : null,
+            ],
             ['Expires', c.ends_at_unix_ms ? new Date(Number(c.ends_at_unix_ms)).toLocaleString() : null],
             ['Balance', fmt(a?.uec_balance), 'aUEC'],
           ])
@@ -380,6 +419,7 @@ function content(s, side) {
         performanceGraphs(f) +
         stats(
           [
+            ['Analysis', s.recorder?.diagnosis],
             ['Universe time', universeClock(f)],
             ['Stick shaker', intensity(f.force_feedback?.stick_shaker)],
             ['Gun recoil', intensity(f.force_feedback?.gunfire)],
@@ -387,7 +427,7 @@ function content(s, side) {
             ['Game mode', f.game?.game_mode],
             ['Frame time', fmt(d?.frame_time_ms, 2), 'ms'],
             ['GPU', fmt(d?.gpu_ms, 2), 'ms'],
-            ['VRAM used', fmt(d?.vram?.used_mb), 'MB'],
+            ['VRAM used', fmt(d?.vram?.used_mb), 'MiB'],
             ['Server hitches', fmt(d?.server?.hitch_count)],
             ['Shard', d?.shard_name || d?.shard_id],
           ],
@@ -395,6 +435,8 @@ function content(s, side) {
         ) +
         '</div>'
       );
+    case 'LOG':
+      return s.recorder.panel(s);
     case 'QCK':
       return quick(s, side);
     case 'Controls': {

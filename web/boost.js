@@ -11,7 +11,8 @@ export function nozzles(scene, center, length, depth) {
   const candidates = [];
   const assemblies = new Map();
   scene.traverseVisible((node) => {
-    if (!matches.test(node.name) || /dmg|damage|retro|mav|piston|wing|base|lock|panel/i.test(node.name)) return;
+    if (!matches.test(node.name) || /dmg|damage|retro|mav|piston|wing|base|lock|panel/i.test(node.name))
+      return;
     // Prefer sockets to individual moving vanes on the same nozzle.
     const priority = /hardpoint/i.test(node.name) ? 3 : /nozzle/i.test(node.name) ? 2 : 1;
     for (let parent = node.parent; parent; parent = parent.parent)
@@ -46,7 +47,7 @@ export function nozzles(scene, center, length, depth) {
 // Each cone has a hot narrow core and a translucent expanding skirt. The
 // nozzle transform follows model space, including manual bank and pitch.
 export class Boost extends T.Mesh {
-  constructor(ports) {
+  constructor(ports, tint = new T.Vector3(0.04, 0.48, 1)) {
     const points = [],
       triangles = [];
     const columns = 20;
@@ -79,7 +80,7 @@ export class Boost extends T.Mesh {
       forceSinglePass: true,
       depthWrite: false,
       depthTest: false,
-      uniforms: { thrust: { value: 0 }, time: { value: 0 } },
+      uniforms: { thrust: { value: 0 }, time: { value: 0 }, tint: { value: tint } },
       vertexShader: `
         attribute vec3 cone;
         attribute vec2 port;
@@ -98,10 +99,11 @@ export class Boost extends T.Mesh {
         }
       `,
       fragmentShader: `
+        uniform vec3 tint;
         varying float power,tip,oscillation;
         void main(){
           float hot=power*(1.-smoothstep(.05,1.,tip))*(.78+.22*cos(oscillation));
-          vec3 flame=mix(vec3(.04,.48,1.),vec3(.62,.97,1.),.81*power);
+          vec3 flame=mix(mix(vec3(.04,.48,1.),tint,.64),vec3(.74,.97,1.),.81*power);
           gl_FragColor=vec4(flame,1.)*hot;
         }
       `,

@@ -26,7 +26,8 @@ export function withDemoPower(s) {
   let quantum_travel = v.quantum_travel;
   systems.forEach(([id], i) => {
     const on = frame.pips[i] > 0;
-    if (id === 'drive') quantum_travel = { ...quantum_travel, state: on ? 'IDLE' : 'OFF' };
+    if (id === 'drive')
+      quantum_travel = { ...quantum_travel, state: on ? quantum_travel?.state || 'IDLE' : 'OFF' };
     else power[powerFields[id] || id] = on;
   });
   const state = {

@@ -2,6 +2,8 @@
 
 mod controls;
 #[cfg(any(windows, test))]
+mod cursor;
+#[cfg(any(windows, test))]
 mod display;
 mod profile;
 mod telemetry;
@@ -134,6 +136,14 @@ fn resource(path: &str, models: &Models) -> Response<Cow<'static, [u8]>> {
             "text/css",
             Cow::Borrowed(include_bytes!("../web/landing.css")),
         ),
+        "/flight.css" => (
+            "text/css",
+            Cow::Borrowed(include_bytes!("../web/flight.css")),
+        ),
+        "/recorder.css" => (
+            "text/css",
+            Cow::Borrowed(include_bytes!("../web/recorder.css")),
+        ),
         "/models.json" => (
             "application/json",
             Cow::Owned(serde_json::to_vec(&models.keys().collect::<Vec<_>>()).unwrap()),
@@ -196,6 +206,10 @@ enum Command {
     },
     #[cfg(windows)]
     DisplayMouse {
+        enabled: bool,
+    },
+    #[cfg(windows)]
+    DisplayCursor {
         enabled: bool,
     },
     #[cfg(windows)]
@@ -484,7 +498,14 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 #[cfg(windows)]
                 Command::DisplayMouse { enabled } => {
-                    if let Err(err) = displays.set_mouse(enabled) {
+                    if let Err(err) = displays.set_pointer(Some(enabled), None) {
+                        emit(&web, "notice", json!(err));
+                    }
+                    emit(&web, "displays", displays.state());
+                }
+                #[cfg(windows)]
+                Command::DisplayCursor { enabled } => {
+                    if let Err(err) = displays.set_pointer(None, Some(enabled)) {
                         emit(&web, "notice", json!(err));
                     }
                     emit(&web, "displays", displays.state());
@@ -612,7 +633,13 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             if let Some(layer) = &mut touch {
-                layer.wait(&web, controls.keep_game_focused(), flow);
+                layer.wait(
+                    &web,
+                    controls.keep_game_focused(),
+                    displays.cursor_recovery()
+                        && link.as_ref().is_some_and(|l| l.active_session().is_some()),
+                    flow,
+                );
             }
         }
     })

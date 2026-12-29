@@ -3,7 +3,28 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { build } from 'esbuild';
-import { heightIndex } from '../web/landing-projection.js';
+import { groundPalette, heightIndex } from '../web/landing-projection.js';
+import { FlightEffects } from '../web/flight-effects.js';
+
+const place = (name) => ({ hierarchy: [{ display_name: 'Stanton' }, { display_name: name }] });
+assert.notEqual(groundPalette(place('Lorville')).color, groundPalette(place('New Babbage')).color);
+assert.equal(groundPalette(null).name, '');
+assert.deepEqual(groundPalette(place('Yela')), groundPalette(place('Yela')));
+
+const fx = new FlightEffects();
+const vehicle = { shields: { faces: [1, 1, 1, 1] } };
+assert.equal(fx.read(vehicle, null, 1, 0, false), false);
+vehicle.shields.faces[0] = 0;
+assert.equal(fx.read(vehicle, null, 2, 80, false), false, 'Compared across sessions');
+vehicle.shields.faces[0] = 1;
+assert.equal(fx.read(vehicle, null, 2, 900, false), false, 'Compared across stale feed');
+vehicle.power = { shield_generators: false };
+vehicle.shields.faces[0] = 0;
+fx.read(vehicle, null, 2, 950, false);
+assert(!fx.events.length, 'Power off triggered fracture');
+vehicle.shields.faces[0] = 1;
+fx.read(vehicle, null, 2, 1000, true);
+assert(!fx.events.length && !fx.active && fx.shieldPower < 1, 'Reduced motion failed');
 
 for (const value of [null, undefined, -1, NaN, Infinity]) assert.equal(heightIndex(value), null);
 assert.equal(heightIndex(0), 0);
@@ -69,10 +90,14 @@ try {
     check(holo.ship && holo.profile.nozzles.length === 2, 'Named GLB thrusters missing');
     const picture = document.createElement('canvas');
     const ctx = picture.getContext('2d', { willReadFrequently: true });
-    let geometry = 0;
+    let geometry = 0,
+      cameraScale;
     const render = holo.engine.render.bind(holo.engine);
     holo.engine.render = (scene, camera) => {
-      if (scene === holo.scene) geometry++;
+      if (scene === holo.scene) {
+        geometry++;
+        cameraScale = camera.projectionMatrix.elements[0];
+      }
       render(scene, camera);
       if (!holo.engine.getRenderTarget()) {
         picture.width = holo.canvas.width;
@@ -133,6 +158,94 @@ try {
     holo.landing(null);
     await settle();
     check(holo.canvas.width === 840 && shot() === before, 'Cockpit camera or surface lost on exit');
+    const saved = holo.getPose();
+    const pointer = (type, x, y, shiftKey = false) =>
+      holo.canvas.dispatchEvent(
+        new PointerEvent('pointer' + type, {
+          pointerType: 'touch',
+          pointerId: 5,
+          clientX: x,
+          clientY: y,
+          shiftKey,
+        }),
+      );
+    const drag = (dx, dy, shift = false) => {
+      pointer('down', 50, 50, shift);
+      pointer('move', 50 + dx, 50 + dy, shift);
+      pointer('up', 50 + dx, 50 + dy, shift);
+    };
+    let persisted = 0;
+    document.addEventListener('pose-change', () => persisted++);
+    drag(380, 375);
+    drag(384, 0, true);
+    await settle();
+    check(
+      holo.pose.tilt > Math.PI && holo.pose.yaw > Math.PI && holo.pose.roll < -Math.PI,
+      'A shield or gesture clamped the XYZ orbit',
+    );
+    check(holo.glass.object.visible && holo.glass.object.scale.z === -1, 'Keel view lost its shield compass');
+    check(persisted === 2, 'Expected one save per completed gesture');
+    holo.restorePose(saved);
+    await settle();
+    check(shot() === before, 'Restoring a saved pose changed the image');
+    const location = (display_name) => ({ hierarchy: [{ display_name }] });
+    holo.landing('dual', 80, location('Lorville'));
+    await settle();
+    const desert = shot(),
+      count = geometry;
+    holo.landing('dual', 80, location('New Babbage'));
+    await settle();
+    check(geometry === count && shot() !== desert, 'Location tint failed or redrew both hulls');
+    const ice = shot();
+    const priorScale = cameraScale;
+    drag(198, 0);
+    await settle();
+    check(shot() !== ice && geometry === count + 2, 'Landing drag failed to spin dual cameras');
+    check(cameraScale === priorScale, 'Azimuth changed the perceived size of the model');
+    drag(0, 73);
+    await settle();
+    check(holo.landYaw !== 0 && holo.landTilt !== 0 && holo.ship.rotation.z === 0, 'Landing ground banked');
+    check(
+      holo.landingView.targetHeight > 0 &&
+        holo.landingView.material.uniforms.height.value === holo.landingView.targetHeight,
+      'Landing orbit changed radar height',
+    );
+    for (let i = 0; i < 2; i++) {
+      pointer('down', 45, 45);
+      pointer('up', 45, 45);
+    }
+    await settle();
+    check(!holo.landYaw && !holo.landTilt && shot() === ice, 'Landing double tap did not restore the preset');
+    holo.landing(null);
+    await settle();
+    check(shot() === before, 'LAND gestures altered cockpit pose');
+    const prior = geometry;
+    const v = {
+      health: 1,
+      shields: { faces: [1, 0.5, 1, 1] },
+      flight: { instruments: { atmospheric_density: 0 } },
+    };
+    holo.effects(v, null, [65, 203, 255], 1);
+    v.shields.faces = [0, 0.8, 0.6, 1];
+    v.health = 0.94;
+    v.flight.instruments.atmospheric_density = 0.2;
+    holo.effects(v, { gunfire: 0.8, stick_shaker: 0.6 }, [65, 203, 255], 1);
+    await frame();
+    const u = holo.glass.material.uniforms;
+    check(
+      u.fracture.value.x > 0 && u.wave.value.y > 0 && u.wave.value.z < 0 && u.wave.value.w === 0,
+      'Wrong face effects',
+    );
+    const response = holo.shader.uniforms.response.value;
+    check(response.y > 0 && response.z > 0 && response.w > 0, 'Hull impact, entry or recoil absent');
+    check(holo.pending && geometry === prior && shot() !== before, 'Transient bypassed cached projection');
+    v.flight.instruments.atmospheric_density = 0;
+    holo.effects(v, null, [65, 203, 255], 1);
+    await frame();
+    check(response.z < 0, 'Atmospheric exit failed to reverse the sweep');
+    holo.effects(null);
+    await settle();
+    check(shot() === before && geometry === prior, 'Stale effects after disconnect');
     holo.landing('side', 8);
     await settle();
     await holo.load('');
@@ -140,7 +253,9 @@ try {
     check(!holo.landingView.ship && !holo.jet && !holo.pending, 'Stale projection on ship exit');
   });
   assert.deepEqual(errors, []);
-  console.log('PASS: landing cameras, table height, dual render cache, boost gating and cockpit restoration');
+  console.log(
+    'PASS: XYZ inversion, LAND spin, location colour, projection cache, feedback, boost and cockpit restoration',
+  );
 } finally {
   await browser.close();
 }

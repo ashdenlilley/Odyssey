@@ -1,0 +1,336 @@
+/* Flight recorder · full 2560 × 720 Edge, no desktop scaling assumptions */
+.dialog.log {
+  width: 2432px;
+  height: 672px;
+  overflow: hidden;
+  --inset: 20px;
+}
+#log-panel {
+  display: grid;
+  grid-template-columns: 552px minmax(0, 1fr) 656px;
+  gap: 16px;
+  flex: auto;
+  min-height: 0;
+}
+.log-mini,
+.log-block {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.log-block {
+  padding: 14px;
+  border: 1px solid var(--dull);
+  border-radius: calc(var(--radius) + 14px);
+  background: var(--surface);
+  box-shadow: var(--bevel);
+}
+.log-title {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 54px;
+  gap: 14px;
+  font-weight: 700;
+  font-size: 27px;
+  letter-spacing: 0.048em;
+  text-transform: uppercase;
+}
+.log-title button,
+.log-title small,
+.log-title time {
+  margin-left: auto;
+}
+.log-title small,
+.log-title time,
+.log-entry time,
+.log-ship time,
+.log-transport time {
+  color: var(--ice);
+  font:
+    620 21px var(--number),
+    sans-serif;
+  letter-spacing: 0.015em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.log-title span,
+.log-ship strong,
+.log-history span,
+.log-entry b,
+.log-entry span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.log-title span {
+  font-size: 23px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.log-mini .log-title button,
+.dialog.log .log-title button {
+  height: 54px;
+  padding: 0 16px;
+  font-size: 22px;
+}
+.log-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.log-mini .log-stats {
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+}
+.log-stats > div {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--dull);
+  border-radius: var(--radius);
+  background: linear-gradient(164deg, var(--dim), transparent);
+}
+.log-stats span,
+.log-measures span {
+  display: block;
+  font-size: 19px;
+  color: var(--ice);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.log-stats strong,
+.log-measures strong {
+  display: block;
+  margin-top: 5px;
+  font:
+    680 28px/1.08 var(--number),
+    sans-serif;
+  color: var(--white);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.log-stats small,
+.log-measures small {
+  font-size: 17px;
+  margin-left: 5px;
+  color: var(--ice);
+}
+.log-stats small:empty,
+.log-measures small:empty {
+  display: none;
+}
+.log-events,
+.log-history,
+.log-overview {
+  flex: 1;
+  overflow-x: hidden;
+}
+.log-entry,
+.dialog.log .log-entry {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 78px;
+  padding: 10px 12px;
+  width: 100%;
+  text-align: left;
+  font-size: 24px;
+  letter-spacing: 0.012em;
+  text-transform: none;
+  border-top: 1px solid var(--dull);
+}
+.log-entry > div {
+  min-width: 0;
+  flex: 1;
+}
+.log-entry svg {
+  color: var(--ice);
+}
+.log-entry span,
+.log-ship div,
+.log-history span {
+  display: block;
+  font:
+    480 21px/1.25 Exo,
+    sans-serif;
+  color: var(--ice);
+  margin-top: 3px;
+}
+.log-entry b {
+  display: block;
+}
+.dialog.log .log-entry {
+  height: auto;
+  margin-bottom: 8px;
+}
+.dialog.log div.log-entry {
+  padding-right: 48px;
+}
+.dialog.log button.log-entry:is(:hover, :focus-visible) {
+  border-color: var(--ice);
+}
+.dialog.log .log-block p,
+.log-mini p {
+  font:
+    470 21px/1.3 Exo,
+    sans-serif;
+  color: var(--ice);
+}
+.log-storage,
+.log-transport {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.log-storage button {
+  flex: 1;
+}
+.dialog.log .log-history button {
+  width: 100%;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  white-space: nowrap;
+}
+.log-ship {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  border-top: 1px solid var(--dull);
+  margin-top: 12px;
+  padding: 14px 8px 4px;
+  font-size: 25px;
+}
+.log-ship div {
+  text-transform: none;
+  grid-column: 1/-1;
+}
+.log-mode {
+  color: var(--ice);
+  font-size: 19px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  padding: 9px 14px 7px;
+}
+.log-chart {
+  min-height: 0;
+  flex: 1;
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr);
+  border-block: 1px solid var(--dull);
+  padding: 10px 0 10px 5px;
+}
+.log-chart > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 21px;
+  color: var(--ice);
+  overflow: hidden;
+}
+.log-chart b {
+  font-size: 19px;
+  color: var(--white);
+}
+.log-chart svg {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.log-measures {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  flex: none;
+}
+.dialog.log .log-measures button {
+  padding: 6px;
+  min-width: 0;
+  height: 78px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.log-measures button > div {
+  min-width: 0;
+}
+.log-measures span {
+  font-size: 17px;
+}
+.log-measures strong {
+  font-size: 24px;
+}
+.log-transport time {
+  min-width: 88px;
+  text-align: right;
+}
+.dialog.log .log-transport button {
+  min-width: 135px;
+}
+.dialog.log #log-position {
+  flex: 1;
+  cursor: pointer;
+  accent-color: var(--ice);
+  background: none;
+  border: 0;
+  padding: 0;
+  touch-action: none;
+}
+#log-position::-webkit-slider-thumb {
+  transform: scale(1.8);
+}
+.log-empty {
+  justify-content: center;
+  align-items: center;
+  color: var(--ice);
+}
+.log-stats small,
+.log-chart b,
+.log-transport time {
+  text-transform: none;
+}
+.dialog.log .log-entry span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dialog.log .log-measures .selected,
+.dialog.log .log-history .selected {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #061020;
+}
+.dialog.log .log-measures .selected :is(span, strong, small),
+.dialog.log .log-history .selected span {
+  color: inherit;
+}
+.log-chart {
+  --ice: var(--accent);
+}
+.log-entry[data-mark='contract'] svg:first-child,
+.log-entry[data-mark='map'] svg:first-child {
+  color: var(--aqua);
+}
+.log-entry:is([data-mark='warning'], [data-mark='shields'], [data-mark='hull']) svg:first-child {
+  color: #ff9587;
+}
+.log-entry:is([data-mark='hydrogen'], [data-mark='quantum'], [data-mark='decoy'], [data-mark='noise'])
+  svg:first-child {
+  color: var(--gold);
+}
+.log-mode {
+  color: var(--accent);
+}
+.log-mode[data-state='Paused'] {
+  color: var(--gold);
+}
+.log-mode[data-state='Live'] {
+  color: var(--mint);
+}
+.log-overview .log-stats > div {
+  padding: 8px 12px;
+}
+
+.log-trace {
+  filter: drop-shadow(0 0 4px var(--edge));
+}

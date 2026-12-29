@@ -29,7 +29,7 @@ pub struct Link {
     view: watch::Receiver<View>,
     commands: mpsc::Sender<Tap>,
     pending: Arc<AtomicBool>,
-    delivered: Cell<Option<u64>>,
+    delivered: Cell<Option<(u64, u64)>>,
     armed: Arc<AtomicU64>,
 }
 
@@ -71,7 +71,7 @@ impl Publisher {
 }
 
 struct Tap {
-    session: u64,
+    context: (u64, u64),
     name: String,
     hold_ms: Option<u32>,
     at: Instant,
@@ -120,6 +120,9 @@ struct View {
     // A fresh session invalidates queued WebView input at every game boundary.
     // An explicit SDK opt-in in the lobby remains valid for the game it enters.
     session: u64,
+    // Seat changes and pause transitions invalidate pending input without
+    // ending the current recording or revoking the player's SDK opt-in.
+    controls_since: u64,
     scope: u64,
     status: &'static str,
     message: &'static str,
@@ -135,6 +138,7 @@ impl View {
     fn new(status: &'static str, message: &'static str) -> Self {
         Self {
             session: 0,
+            controls_since: 0,
             scope: 0,
             status,
             message,
@@ -144,6 +148,26 @@ impl View {
             updated: None,
             play: Play::Inactive,
             pending_life: None,
+        }
+    }
+
+    fn context(&self) -> (u64, u64) {
+        (self.session, self.controls_since)
+    }
+
+    fn observe_controls(&mut self, frame: &Value, play: Play, sequence: u64) {
+        let last = &self.frame["actor"]["state"];
+        let actor = &frame["actor"]["state"];
+        if self.play != play
+            || last["crew_role"] != actor["crew_role"]
+            || last["seat_name"] != actor["seat_name"]
+            || (last["operator_mode"] == "TURRET") != (actor["operator_mode"] == "TURRET")
+            || self.frame["turret"].is_null() != frame["turret"].is_null()
+            || self.frame["vehicle"]["state"]["class_name"]
+                != frame["vehicle"]["state"]["class_name"]
+        {
+            self.controls_since = sequence;
+            self.result = Value::Null;
         }
     }
 
@@ -240,7 +264,7 @@ impl Link {
         } else {
             &current
         };
-        let live = (view.status == "connected").then_some(current.session);
+        let live = (view.status == "connected").then_some(current.context());
         let previous = self.delivered.replace(live);
         let mut packet = json!({
             "session": current.session,
@@ -261,7 +285,7 @@ impl Link {
             packet["frame"]["life_event"] = json!({"sequence": sequence, "type": kind});
         }
         packet["result"] = view.result.clone();
-        if live.is_none() || previous != live {
+        if live.is_none() || previous.map(|p| p.0) != Some(current.session) {
             packet["actions"] = view.actions.clone();
         }
         Some(packet)
@@ -269,7 +293,7 @@ impl Link {
 
     pub fn enable(&self, session: u64, enabled: bool) -> bool {
         let view = self.view.borrow();
-        if view.session == session && self.delivered.get() == Some(session) {
+        if view.session == session && self.delivered.get().map(|p| p.0) == Some(session) {
             let scope = if enabled && view.can_arm() {
                 view.scope
             } else {
@@ -282,13 +306,13 @@ impl Link {
 
     pub fn active_session(&self) -> Option<u64> {
         let view = self.view.borrow();
-        (self.delivered.get() == Some(view.session) && view.active()).then_some(view.session)
+        (self.delivered.get() == Some(view.context()) && view.active()).then_some(view.session)
     }
 
     #[cfg(any(windows, test))]
     pub fn flight_active(&self) -> bool {
         let view = self.view.borrow();
-        self.delivered.get() == Some(view.session) && view.active() && view.play == Play::Vehicle
+        self.delivered.get() == Some(view.context()) && view.active() && view.play == Play::Vehicle
     }
 
     /// The RPC runs on the SDK thread and posts its own wake for feedback.
@@ -305,12 +329,13 @@ impl Link {
 
     fn request(&self, name: &str, hold_ms: Option<u32>) -> Result<(), String> {
         let view = self.view.borrow();
-        if self.delivered.get() != Some(view.session) || !view.allows(&self.armed, name, hold_ms) {
+        if self.delivered.get() != Some(view.context()) || !view.allows(&self.armed, name, hold_ms)
+        {
             return Err("Action unavailable on this telemetry link".into());
         }
         self.commands
             .try_send(Tap {
-                session: view.session,
+                context: view.context(),
                 name: name.into(),
                 hold_ms,
                 at: Instant::now(),
@@ -421,9 +446,9 @@ async fn read_frames(output: &Publisher, mut game: sdk::Receivers) {
                         if play == Play::Inactive {
                             view.scope = view.session;
                         }
-                        view.result = Value::Null;
                     }
                     if let Some(actions) = actions { view.actions = actions; }
+                    view.observe_controls(&rendered, play, header.sequence);
                     view.observe_life(frame, play, header.sequence, now);
                     view.play = play;
                     view.frame = rendered;
@@ -447,7 +472,7 @@ async fn handle_taps(
         let Some(link) = channel.borrow().clone() else {
             continue;
         };
-        if output.state.borrow().session != tap.session {
+        if output.state.borrow().context() != tap.context {
             continue;
         }
         // Never replay a stale tap after an RPC timeout or a session change.
@@ -472,7 +497,7 @@ async fn handle_taps(
         };
         // Both publishers run in one select! on the same task. No await
         // separates this session check from the write.
-        if output.state.borrow().session == tap.session {
+        if output.state.borrow().context() == tap.context {
             id += 1;
             output.update(|view| {
                 view.result = json!({"id": id, "name": tap.name, "ok": ok, "message": message});

@@ -177,7 +177,12 @@ function turret(f) {
     value('Gimbal lock', on(settings?.gimbals_locked), '', 'lock') +
     value('Staggered fire', on(settings?.staggered_fire), '', 'weapons') +
     value('Magnified UI', on(settings?.magnified_ui), '', 'cross') +
-    value('Operator', a?.operator_mode && words(a.operator_mode), '', 'sensors') +
+    value(
+      'Operator',
+      a?.operator_mode && a.operator_mode !== 'TURRET' ? words(a.operator_mode) : null,
+      '',
+      'sensors',
+    ) +
     value(
       'Firing solution',
       settings?.use_lag_pips == null ? null : settings.use_lag_pips ? 'Lag' : 'Lead',
@@ -211,20 +216,21 @@ export function away(s) {
   const role = gunner ? 'Gunner' : a?.locomotion ? words(a.locomotion) : 'Pilot';
   return {
     toolbar: `<button data-open="link" class="${s.demo ? 'caution' : s.connected ? 'online' : ''}">${linkBadge(s)}</button>
-    <div class="identity">${icon(gunner ? 'cross' : 'pilot', 30)}<b>${esc(a?.player_name || 'Pilot')}</b><span>${esc(role)}</span></div>
-    <div class="field-actions">${serverBadge(f, true)}<button data-open="shortcuts">${icon('keyboard')} QCK</button><button data-open="settings" aria-label="Settings">${icon('gear')}</button></div>`,
+    <div class="identity">${icon(gunner ? 'cross' : 'pilot', 30)}<b>${esc(a?.player_name || (gunner ? 'Crew' : 'Pilot'))}</b><span>${esc(role)}</span></div>
+    <div class="field-actions">${serverBadge(f, true)}<button data-open="log">LOG</button><button data-open="shortcuts">${icon('keyboard')} QCK</button><button data-open="settings" aria-label="Settings">${icon('gear')}</button></div>`,
     left: gunner ? loadout(f) : environment(f),
     center: vitals(f.actor?.vitals),
     right: gunner ? turret(f) : mission(f),
   };
 }
 
-export function performancePanel(f) {
+export function performancePanel(f, diagnosis) {
   const d = f.game?.debug,
     n = d?.network,
     v = d?.vram,
     t = d?.server;
   const values = [
+    ['Analysis', diagnosis],
     ['Universe time', universeClock(f)],
     ['Stick shaker', intensity(f.force_feedback?.stick_shaker)],
     ['Gun recoil', intensity(f.force_feedback?.gunfire)],

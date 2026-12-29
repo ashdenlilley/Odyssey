@@ -233,7 +233,21 @@ mod win {
             // This popup is only hit-testable while the game owns focus.
             // Never forward cursor selection to the owner or install a new
             // cursor over the game's. No global ShowCursor/ClipCursor changes.
-            WM_SETCURSOR => return 1,
+            WM_SETCURSOR => {
+                // Explicitly clear a stale arrow while the pointer is on
+                // our protected client. A null class cursor alone inherits it.
+                // SAFETY: Only operate on our own hit-tested client area.
+                if wp == hwnd as usize
+                    && lp as u16 as u32 == HTCLIENT
+                    && !GAME.get().is_null()
+                    && unsafe { GetForegroundWindow() } == GAME.get()
+                {
+                    unsafe {
+                        SetCursor(null_mut());
+                    }
+                }
+                return 1;
+            }
             WM_TABLET_QUERYSYSTEMGESTURESTATUS => {
                 return (TABLET_DISABLE_FLICKS
                     | TABLET_DISABLE_PRESSANDHOLD
@@ -302,6 +316,7 @@ mod win {
         hwnd: HWND,
         area: Option<Area>,
         contacts: Contacts,
+        cursor: crate::cursor::Recovery,
         enabled: bool,
         next: Instant,
     }
@@ -359,6 +374,7 @@ mod win {
                 hwnd,
                 area: None,
                 contacts: Contacts::default(),
+                cursor: crate::cursor::Recovery::default(),
                 enabled: false,
                 next: Instant::now(),
             })
@@ -384,6 +400,9 @@ mod win {
                 self.refresh();
                 return;
             }
+            if input.id < MOUSE && input.phase == Phase::Down {
+                self.cursor.contact(Instant::now());
+            }
             let send = |c| emit(web, "native_touch", json!(c));
             if input.id == u32::MAX {
                 self.contacts.cancel(send);
@@ -402,6 +421,7 @@ mod win {
         }
 
         fn invalidate(&mut self, web: &WebView) {
+            self.cursor.cancel();
             EPOCH.set(EPOCH.get().wrapping_add(1));
             self.contacts
                 .cancel(|c| emit(web, "native_touch", json!(c)));
@@ -476,10 +496,22 @@ mod win {
             }
         }
 
-        pub fn wait(&mut self, web: &WebView, enabled: bool, flow: &mut ControlFlow) {
+        pub fn wait(
+            &mut self,
+            web: &WebView,
+            enabled: bool,
+            recover: bool,
+            flow: &mut ControlFlow,
+        ) {
+            if !recover {
+                self.cursor.cancel();
+            }
             if self.enabled != enabled || (enabled && Instant::now() >= self.next) {
                 self.enabled = enabled;
                 self.sync(web);
+                if recover && self.area.is_some() {
+                    self.cursor.poll(GAME.get(), web)
+                }
                 self.next = Instant::now() + POLL;
             }
             if enabled && !matches!(*flow,ControlFlow::WaitUntil(t) if t<=self.next) {

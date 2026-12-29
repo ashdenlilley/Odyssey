@@ -153,6 +153,13 @@ try {
   displays.pinned = 'monitor-1';
   await notify('displays', displays);
   assert.equal(await page.locator(edge).getAttribute('aria-pressed'), 'true');
+  await notify('cursor_status', 'Windows arrow still visible after refresh');
+  assert.match(await page.locator('#cursor-status').innerText(), /visible after refresh/i);
+  await nativeTap('[data-cursor]');
+  assert.deepEqual(await sent('display_cursor'), [{ cmd: 'display_cursor', enabled: false }]);
+  displays.cursor = false;
+  await notify('displays', displays);
+  assert.equal(await page.locator('[data-cursor]').getAttribute('aria-pressed'), 'false');
   await nativeTap('[data-guard]');
   assert.deepEqual(await sent('display_mouse'), [{ cmd: 'display_mouse', enabled: true }]);
   displays.mouse = true;

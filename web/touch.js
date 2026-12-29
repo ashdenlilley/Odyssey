@@ -64,7 +64,7 @@ export function touchBridge(s, notice) {
       finger.moved = true;
       button?.removeAttribute('data-pressed');
     }
-    if (canvas || button) {
+    if (canvas || button || target.closest('.mfd .body')) {
       target.dispatchEvent(
         new PointerEvent('pointer' + type, {
           pointerType: 'touch',

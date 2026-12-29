@@ -25,6 +25,71 @@ struct Settings {
     audio: Audio,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     assist: Option<Assist>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cockpit: Option<Cockpit>,
+}
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Cockpit {
+    auto_quantum: bool,
+    night: bool,
+    brightness: u8,
+    context: String,
+    layouts: std::collections::BTreeMap<String, Layout>,
+}
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Layout {
+    sides: [Side; 2],
+    pages: Vec<String>,
+    keys: [String; 6],
+    pose: Option<Pose>,
+}
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Side {
+    page: String,
+    tab: String,
+    bank: String,
+    pinned: bool,
+}
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Pose {
+    tilt: f64,
+    yaw: f64,
+    roll: f64,
+    zoom: f64,
+    land_yaw: f64,
+    land_tilt: f64,
+}
+impl Cockpit {
+    fn valid(&self) -> bool {
+        let label = |s: &String| !s.is_empty() && s.len() <= 96 && !s.chars().any(char::is_control);
+        matches!(self.brightness, 40 | 55 | 70 | 85)
+            && matches!(self.context.as_str(), "off" | "auto" | "suggest")
+            && self.layouts.len() <= 256
+            && self.layouts.iter().all(|(id, l)| {
+                label(id)
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+                    && l.pages.len() <= 12
+                    && l.pages.iter().all(label)
+                    && l.keys.iter().all(label)
+                    && l.sides.iter().all(|v| {
+                        label(&v.page)
+                            && matches!(v.tab.as_str(), "Gunnery" | "HUD" | "Vehicle")
+                            && matches!(v.bank.as_str(), "flight" | "systems" | "pinned")
+                    })
+                    && l.pose.as_ref().is_none_or(|p| {
+                        (0.01..=100.0).contains(&p.zoom)
+                            && [p.tilt, p.yaw, p.roll, p.land_yaw, p.land_tilt]
+                                .iter()
+                                .all(|n| n.abs() < 1e9)
+                    })
+            })
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
@@ -50,6 +115,8 @@ struct Assist {
     limits: Limits,
     disabled: Vec<Survival>,
     silent: Vec<SoundGroup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    checklist: Option<Vec<String>>,
 }
 
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
@@ -94,6 +161,8 @@ enum SoundGroup {
     Terrain,
     Systems,
     Survival,
+    Flight,
+    Quantum,
 }
 
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
@@ -148,6 +217,13 @@ impl Assist {
             && (80.0..=255.0).contains(&l.fast)
             && unique(&self.disabled)
             && unique(&self.silent)
+            && self.checklist.as_ref().is_none_or(|list| {
+                list.len() <= 4
+                    && unique(list)
+                    && list
+                        .iter()
+                        .all(|k| matches!(k.as_str(), "gear" | "vtol" | "lights" | "coupled"))
+            })
     }
 }
 
@@ -162,6 +238,7 @@ impl Settings {
             && self.audio.muted.len() <= 32
             && self.audio.muted.iter().all(label)
             && self.assist.as_ref().is_none_or(Assist::valid)
+            && self.cockpit.as_ref().is_none_or(Cockpit::valid)
     }
 }
 
@@ -502,6 +579,45 @@ mod tests {
             "disabled": ["health", "air", "downed"],
             "silent": ["altitude", "survival"]
         })
+    }
+
+    #[test]
+    fn cockpit_preferences_validate_and_round_trip() {
+        let dir = folder("cockpit");
+        let mut profile = Profile::load(&dir);
+        let mut prefs = settings();
+        prefs["assist"] = assist();
+        prefs["assist"]["checklist"] = json!(["gear", "vtol", "lights", "coupled"]);
+        prefs["assist"]["silent"] = json!(["quantum", "flight"]);
+        prefs["cockpit"] = json!({
+          "night":true,"brightness":55,"autoQuantum":false,"context":"suggest",
+          "layouts":{"aegsidrispseatpilot":{
+            "sides":[{"page":"LOG","bank":"flight","tab":"HUD","pinned":true},
+              {"page":"QCK","bank":"pinned","tab":"Gunnery","pinned":false}],
+            "pose":{"yaw":1.5,"roll":-1.2,"tilt":3.12,"zoom":1.0,"landYaw":0.4,"landTilt":0.8},
+            "pages":["LOG","Shields"],"keys":["gear","vtol","lights","cruise","doors","ping"]
+          }}
+        });
+        profile.save(prefs.clone()).unwrap();
+        let mut invalid = prefs.clone();
+        invalid["cockpit"]["brightness"] = json!(0);
+        assert!(profile.save(invalid).is_err());
+        let mut invalid = prefs.clone();
+        invalid["assist"]["checklist"] = json!(["gear", "gear"]);
+        assert!(profile.save(invalid).is_err());
+        let mut invalid = prefs.clone();
+        invalid["cockpit"]["layouts"]["aegsidrispseatpilot"]["keys"] = json!(["gear"]);
+        assert!(profile.save(invalid).is_err());
+        let loaded = Profile::load(&dir).snapshot();
+        let restored = &loaded["settings"];
+        assert_eq!(restored["cockpit"], prefs["cockpit"]);
+        assert_eq!(
+            restored["assist"]["checklist"],
+            prefs["assist"]["checklist"]
+        );
+        assert_eq!(restored["assist"]["silent"], prefs["assist"]["silent"]);
+        assert_eq!(restored, &profile.snapshot()["settings"]);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

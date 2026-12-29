@@ -106,7 +106,8 @@ async function measure(id) {
   window.trace = null;
   // Maintain normal cadence while the latest turn settles. A gap over
   // 200 ms is a tracking reset, so keep sending unchanged packets.
-  for (let i = 0; i < 3; i++) {
+  // The final face recharge sweeps for 460 ms after the last delta.
+  for (let i = 0; i < 12; i++) {
     await pause(50);
     window.odyssey('packet', window.packet);
   }

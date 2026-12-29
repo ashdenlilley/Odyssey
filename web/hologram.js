@@ -4,6 +4,7 @@ import { Boost, nozzles } from './boost.js';
 import { LandingProjection } from './landing-projection.js';
 import { Countermeasures } from './countermeasures.js';
 import { Heading } from './heading.js';
+import { FlightEffects } from './flight-effects.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
@@ -16,6 +17,10 @@ const ZOOM = 0.82;
 const DISTANCE = 8.8;
 const MIN_ELEVATION = Math.PI / 5;
 const MAX_ELEVATION = 1.54;
+const ORBIT_LIMIT = Math.PI / 6;
+const wrap = (radians) => radians % (2 * Math.PI);
+const limitZoom = (value) => T.MathUtils.clamp(value, 0.55, 3);
+const limitOrbit = (value) => T.MathUtils.clamp(value, -ORBIT_LIMIT, ORBIT_LIMIT);
 // Center the GLB between the lower forward rim and the upper aft rim.
 const GLASS_OFFSET = 0.041;
 const surface = new T.ShaderMaterial({
@@ -47,6 +52,10 @@ export function projector(buffer) {
       hue: { value: new T.Vector3(0.33, 0.63, 1) },
       px: { value: new T.Vector2(1 / buffer.width, 1 / buffer.height) },
       localFromClip: { value: new T.Matrix4() },
+      response: { value: new T.Vector4(1, 0, 0, 0) },
+      shake: { value: new T.Vector2() },
+      aft: { value: new T.Vector2() },
+      bow: { value: new T.Vector2() },
     },
     vertexShader: `varying vec2 st;
       void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}`,
@@ -54,7 +63,8 @@ export function projector(buffer) {
       uniform sampler2D normals, depth;
       uniform mat4 localFromClip;
       uniform vec3 hue;
-      uniform vec2 px;
+      uniform vec2 px, shake, aft, bow;
+      uniform vec4 response;
       varying vec2 st;
       float edge(vec2 uv,vec3 center,float z){
         vec3 b=texture2D(normals,uv).rgb;
@@ -92,15 +102,37 @@ export function projector(buffer) {
           radiance=1.;
           alpha=1.;
         }
+        // Warm bow-to-stern sweep on entry. Cool reverse sweep on exit.
+        if(response.z!=0.) {
+          float t=abs(response.z);
+          float trail=1.-smoothstep(.04,.34,abs(sign(response.z)*local.z+.63-1.27*(1.-t)));
+          vec3 glow=response.z>0.?vec3(1.,.47,.18):vec3(.28,.79,1.);
+          ink+=glow*(rim*.65+laser*.52)*trail*t;
+        }
         return vec4(ink*radiance,alpha);
       }
       void main(){
         vec2 a=px*.5;
         vec2 b=vec2(a.x,-a.y);
-        vec4 hull=sampleHull(st-a)+sampleHull(st+a)+sampleHull(st-b)+sampleHull(st+b);
-        if(hull.a==0.) discard;
+        vec2 uv=st-px*(shake*3.5+aft*response.w*6.);
+        vec4 hull=sampleHull(uv-a)+sampleHull(uv+a)+sampleHull(uv-b)+sampleHull(uv+b);
+        // Aggregate gunfire has no individual gun position or aim vector.
+        // A brief forward discharge at the projected bow follows bank and yaw.
+        float spark=0.;
+        if(response.w>0.) {
+          vec2 p=(st-bow)*.5/px;
+          vec2 ray=-aft/max(.001,length(aft));
+          float t=dot(p,ray);
+          float lateral=length(p-ray*t);
+          float bloom=1./(1.+dot(p,p)*.04);
+          float streak=(1.-smoothstep(.3,2.2,lateral))*smoothstep(-4.,0.,t)*
+            (1.-smoothstep(.2,1.,t/(1.+30.*length(aft))));
+          spark=response.w*(1.6*bloom+streak);
+        }
+        if(hull.a==0. && spark<.004) discard;
         float lines=.94+.06*sin(gl_FragCoord.y*2.295);
-        gl_FragColor=vec4(hull.rgb*lines*.25,hull.a*.25);
+        hull.rgb=mix(hull.rgb,vec3(1.,.18,.07)*hull.a,.78*response.y);
+        gl_FragColor=(vec4(hull.rgb*lines*.25,hull.a*.25)+vec4(1.,.69,.31,1.)*spark)*response.x;
       }`,
   });
 }
@@ -227,7 +259,10 @@ export async function bakeShip(scene, signal, profile) {
   merged.setAttribute('normal', normal);
   merged.setIndex(new T.BufferAttribute(index, 1));
   merged.boundingSphere = new T.Sphere(new T.Vector3(), size.length() / (2 * length));
-  if (profile) profile.nozzles = nozzles(scene, center, length, size.z);
+  if (profile) {
+    profile.nozzles = nozzles(scene, center, length, size.z);
+    profile.bowZ = -size.z / (2 * length);
+  }
   return new T.Mesh(merged, surface);
 }
 
@@ -236,6 +271,8 @@ export class Hologram {
     this.canvas = canvas;
     this.heading = new Heading();
     this.thrust = 0;
+    this.jetTint = new T.Vector3(0.04, 0.48, 1);
+    this.feedback = new FlightEffects();
     this.reduced = matchMedia('(prefers-reduced-motion: reduce)');
     this.message = message;
     // Long lens keeps proportions legible while separating near and far glass.
@@ -269,20 +306,38 @@ export class Hologram {
     } catch {
       message.textContent = '3D unavailable · Enable WebGL 2';
     }
-    this.reset();
     this.gestures();
+    this.restorePose();
+  }
+  getPose() {
+    const { tilt, yaw, roll, zoom, landYaw, landTilt } = this;
+    return { tilt, yaw, roll, zoom, landYaw, landTilt };
+  }
+  restorePose(pose) {
+    this.cancelGesture();
+    this.previewStart = null;
+    const read = (axis, fallback = 0) => (Number.isFinite(pose?.[axis]) ? pose[axis] : fallback);
+    this.roll = wrap(read('roll'));
+    this.yaw = wrap(read('yaw'));
+    this.tilt = wrap(read('tilt', ELEVATION));
+    this.zoom = limitZoom(read('zoom', ZOOM));
+    this.landYaw = wrap(read('landYaw'));
+    this.landTilt = limitOrbit(read('landTilt'));
+    this.refresh();
+  }
+  poseChanged() {
+    document.dispatchEvent(new CustomEvent('pose-change', { detail: this.getPose() }));
   }
   reset() {
-    this.previewStart = null;
-    this.roll = 0;
-    this.yaw = 0;
-    this.tilt = ELEVATION;
-    this.zoom = ZOOM;
-    this.refresh();
+    this.restorePose();
+    this.poseChanged();
   }
   async load(id, empty = 'No matching ship model') {
     if (this.id === id && id) return;
     this.id = id;
+    // Restore defaults synchronously. A saved pose or touch while a large
+    // GLB is in flight must survive to the first frame of that ship.
+    this.restorePose();
     this.heading = new Heading();
     this.cancel?.abort();
     this.cancel = new AbortController();
@@ -290,6 +345,7 @@ export class Hologram {
     if (!this.engine) return;
     this.previewStart = null;
     this.bursts.clearBursts();
+    this.feedback.clear();
     this.canvas.dataset.loaded = '';
     this.scene.clear();
     this.landingView?.invalidate();
@@ -333,11 +389,11 @@ export class Hologram {
       this.ship = ship;
       this.scene.add(this.ship);
       this.pointLayer = hullPoints(ship, this.shader.uniforms.hue);
-      this.jet = new Boost(profile.nozzles);
+      this.jet = new Boost(profile.nozzles, this.jetTint);
       this.pass.add(this.pointLayer, this.jet);
       this.pose = null;
       this.message.textContent = '';
-      this.reset();
+      this.refresh();
     } catch (e) {
       if (!ticket.signal.aborted) {
         console.error(e);
@@ -346,6 +402,7 @@ export class Hologram {
     }
   }
   set(heading, rgb, shields, theme = rgb) {
+    this.jetTint.fromArray(theme).multiplyScalar(1 / 255);
     const changed = this.glass?.update(shields, theme);
     const tint = rgb.join();
     const turning = this.heading.set(heading, performance.now(), this.reduced.matches);
@@ -356,8 +413,9 @@ export class Hologram {
     }
     this.refresh();
   }
-  landing(mode, heightMeters) {
+  landing(mode, heightMeters, location) {
     if (!this.shader) return;
+    if ((mode || null) !== (this.landingMode || null)) this.cancelGesture();
     if (!mode) {
       if (!this.landingMode) return;
       this.landingMode = null;
@@ -368,7 +426,7 @@ export class Hologram {
     } else {
       this.landingView ??= new LandingProjection();
       if (
-        !this.landingView.request(mode, heightMeters, performance.now(), this.reduced.matches) &&
+        !this.landingView.request(mode, heightMeters, performance.now(), this.reduced.matches, location) &&
         this.landingMode
       )
         return;
@@ -385,6 +443,10 @@ export class Hologram {
   capture(target, camera, rotation) {
     const glass = this.glass.object.visible;
     this.glass.object.visible = this.jet.visible = false;
+    // LAND is an instrument. A combat transient must never freeze into
+    // a cached profile or offset it from the measured reference line.
+    this.shader.uniforms.response.value.set(1, 0, 0, 0);
+    this.shader.uniforms.shake.value.set(0, 0);
     this.ship.rotation.copy(rotation);
     this.ship.position.set(0, 0, 0);
     this.ship.scale.setScalar(1);
@@ -398,12 +460,28 @@ export class Hologram {
     this.engine.render(this.scene, camera);
     if (this.ship) {
       this.pointLayer.matrix.copy(this.ship.matrix);
+      const m = this.ship.matrix.elements;
+      this.shader.uniforms.aft.value.set(m[8], m[9]);
+      const bow = new T.Vector3(0, 0, this.profile.bowZ).applyMatrix4(this.ship.matrixWorld).project(camera);
+      this.shader.uniforms.bow.value.set(bow.x * 0.5 + 0.5, bow.y * 0.5 + 0.5);
       this.pointLayer.matrixWorldNeedsUpdate = true;
       this.shader.uniforms.localFromClip.value
         .multiplyMatrices(camera.projectionMatrix, this.ship.modelViewMatrix)
         .invert();
     }
     this.engine.setRenderTarget(null);
+  }
+  effects(vehicle, feedback, theme, session) {
+    if (!this.shader) return;
+    const changed = this.feedback.read(
+      vehicle,
+      feedback,
+      session,
+      performance.now(),
+      this.reduced.matches || !!this.landingMode,
+    );
+    if (Array.isArray(theme)) this.jetTint.fromArray(theme).multiplyScalar(1 / 255);
+    if (changed && !this.landingMode) this.refresh();
   }
   boost(engaged, output) {
     const level = engaged === true ? (Number.isFinite(output) ? T.MathUtils.clamp(output, 0, 1) : 1) : 0;
@@ -412,7 +490,12 @@ export class Hologram {
     if (!this.landingMode && this.ship) this.refresh();
   }
   deploy(kind) {
-    if (this.landingMode || !this.ship || this.reduced.matches || !this.bursts.deploy(kind, performance.now()))
+    if (
+      this.landingMode ||
+      !this.ship ||
+      this.reduced.matches ||
+      !this.bursts.deploy(kind, performance.now())
+    )
       return false;
     this.refresh();
     return true;
@@ -455,8 +538,7 @@ export class Hologram {
           roll += 0.63 * Math.sin(2 * arc);
         }
       }
-      if (this.glass.object.visible) tilt = T.MathUtils.clamp(tilt, MIN_ELEVATION, MAX_ELEVATION);
-      this.glass.labels(yaw);
+      this.glass.labels(yaw, Math.sin(tilt) < 0);
       const copies = document.querySelectorAll('.echo');
       const newCopy = Array.from(copies).some((c) => c.projection !== this.pose);
       const boost = this.jet && this.thrust > 0 && !this.reduced.matches;
@@ -465,7 +547,13 @@ export class Hologram {
         this.jet.material.uniforms.thrust.value = this.thrust;
         this.jet.material.uniforms.time.value = boost ? now / 1000 : 0;
       }
-      const burst = this.bursts.update(now) || boost;
+      const reacting = this.feedback.apply(
+        now,
+        this.shader.uniforms,
+        this.glass.material.uniforms,
+        this.reduced.matches,
+      );
+      const burst = this.bursts.update(now) || boost || reacting;
       // One projection for all three displays. Only a newly opened MFD
       // needs the current frame reissued after WebGL discards its buffer.
       if (this.draw(tilt, yaw, this.zoom, roll, burst, newCopy)) {
@@ -490,7 +578,10 @@ export class Hologram {
     const glass = this.glass.object.visible;
     // At high elevation the projected footprint grows taller. Compensate
     // before the pilot's manual zoom so the complete assembly stays in frame.
-    if (glass) zoom *= Math.min(1, 0.53 / (0.64 * Math.sin(tilt) + 0.113 * Math.cos(tilt)));
+    // Never collapse the shield compass to an unreadable edge-on band.
+    // Its elevation is independent of the ship's unrestricted pitch.
+    const glassTilt = T.MathUtils.clamp(Math.asin(Math.abs(Math.sin(tilt))), MIN_ELEVATION, MAX_ELEVATION);
+    if (glass) zoom *= Math.min(1, 0.53 / (0.64 * Math.sin(glassTilt) + 0.113 * Math.cos(glassTilt)));
     const moved =
       !prev ||
       prev.tilt !== tilt ||
@@ -504,6 +595,8 @@ export class Hologram {
       !burst &&
       !prev.burst &&
       prev.thrust === this.thrust &&
+      prev.energy === this.feedback.energy &&
+      prev.shieldPower === this.feedback.shieldPower &&
       prev.tint === this.tint &&
       prev.glass === this.glass.key
     )
@@ -512,8 +605,12 @@ export class Hologram {
       if (this.ship) {
         this.ship.rotation.set(tilt, yaw, roll, 'XYZ');
         const offset = glass ? GLASS_OFFSET : 0;
-        this.ship.position.set(0, -Math.sin(tilt) * offset, Math.cos(tilt) * offset);
-        this.ship.scale.setScalar(glass ? this.profile.fit(tilt, yaw, DISTANCE, offset, roll) : 1);
+        this.ship.position.set(0, -Math.sin(glassTilt) * offset, Math.cos(glassTilt) * offset);
+        this.ship.scale.setScalar(
+          glass
+            ? this.profile.fit(glassTilt, yaw, DISTANCE, offset, roll, tilt)
+            : this.profile.fitOpen(this.ship.quaternion, DISTANCE, 0.5 / ZOOM),
+        );
         this.bursts.position.copy(this.ship.position);
         this.bursts.quaternion.copy(this.ship.quaternion);
         this.bursts.scale.copy(this.ship.scale);
@@ -521,7 +618,11 @@ export class Hologram {
         this.jet.quaternion.copy(this.ship.quaternion);
         this.jet.scale.copy(this.ship.scale);
       }
-      this.glass.object.rotation.set(tilt, yaw, 0, 'XYZ');
+      // Looking up at the keel reverses the fore/aft projection. Reflect
+      // geometry, labels and per-face effects as one compass.
+      const direction = Math.sin(tilt) < 0 ? -1 : 1;
+      this.glass.object.rotation.set(glassTilt, direction * yaw, 0, 'XYZ');
+      this.glass.object.scale.z = direction;
       if (this.camera.zoom !== zoom) {
         this.camera.zoom = zoom;
         this.camera.updateProjectionMatrix();
@@ -530,70 +631,110 @@ export class Hologram {
     }
     // A health or theme change can reuse the previous normal/depth pass.
     this.engine.render(this.pass, this.camera);
-    this.pose = { tilt, yaw, zoom, roll, burst, thrust: this.thrust, tint: this.tint, glass: this.glass.key };
+    this.pose = {
+      tilt,
+      yaw,
+      zoom,
+      roll,
+      burst,
+      energy: this.feedback.energy,
+      shieldPower: this.feedback.shieldPower,
+      thrust: this.thrust,
+      tint: this.tint,
+      glass: this.glass.key,
+    };
     return true;
   }
   gestures() {
     const el = this.canvas,
       pointers = new Map();
-    let lastTap = 0,
-      start,
-      dragged;
+    let tap, start, dragged, scale, wheel;
+    this.cancelGesture = () => {
+      clearTimeout(wheel);
+      pointers.clear();
+      tap = null;
+    };
     const separation = () => {
       const [a, b] = pointers.values();
-      return new T.Vector2(b[0] - a[0], b[1] - a[1]);
+      return new T.Vector2(b.x - a.x, b.y - a.y);
     };
-    const zoom = (value) => {
-      this.zoom = T.MathUtils.clamp(value, 0.55, 3);
-      this.refresh();
+    const point = (e) => new T.Vector2(e.clientX, e.clientY);
+    const orbit = (dx, dy) => {
+      this.landYaw = wrap(this.landYaw + dx * 0.009);
+      if (this.landingMode === 'perspective' || this.landingMode === 'dual')
+        this.landTilt = limitOrbit(this.landTilt + dy * 0.005);
     };
     el.onpointerdown = (e) => {
-      if (this.landingMode || pointers.size >= 2) return;
+      if (pointers.size >= 2) return;
       this.stopPreview();
       // Native Windows touch forwarding already owns its pointer capture.
       if (e.isTrusted) el.setPointerCapture(e.pointerId);
-      pointers.set(e.pointerId, (start = [e.clientX, e.clientY]));
+      if (!pointers.size) {
+        start = point(e);
+        scale = HEIGHT / (el.getBoundingClientRect().height || HEIGHT);
+      }
+      pointers.set(e.pointerId, point(e));
       dragged = pointers.size > 1;
     };
     el.onpointermove = (e) => {
-      if (this.landingMode) return;
       const old = pointers.get(e.pointerId);
       if (!old) return;
       const pinch = pointers.size === 2 ? separation() : null;
-      pointers.set(e.pointerId, [e.clientX, e.clientY]);
+      const current = point(e);
+      if (!dragged && start.distanceTo(current) * scale < 4) return;
+      dragged = true;
+      pointers.set(e.pointerId, current);
       if (pinch) {
         const next = separation();
-        if (pinch.length() < 12 || next.length() < 12) return;
-        this.roll -= Math.atan2(pinch.cross(next), pinch.dot(next));
-        zoom((this.zoom * next.length()) / pinch.length());
+        if (Math.min(pinch.length(), next.length()) * scale < 12) return;
+        const twist = Math.atan2(pinch.cross(next), pinch.dot(next));
+        if (this.landingMode) this.landYaw = wrap(this.landYaw + twist);
+        else {
+          this.roll = wrap(this.roll - twist);
+          this.zoom = limitZoom((this.zoom * next.length()) / pinch.length());
+        }
       } else {
-        const dx = e.clientX - old[0],
-          dy = e.clientY - old[1];
-        this.yaw += dx * 0.009;
-        this.tilt = this.glass?.object.visible
-          ? T.MathUtils.clamp(this.tilt + dy * 0.008, MIN_ELEVATION, MAX_ELEVATION)
-          : T.MathUtils.clamp(this.tilt + dy * 0.008, -1.55, 1.57);
-        if (Math.hypot(start[0] - e.clientX, start[1] - e.clientY) > 5) dragged = true;
-        this.refresh();
+        const dx = (current.x - old.x) * scale,
+          dy = (current.y - old.y) * scale;
+        if (this.landingMode) orbit(dx, dy);
+        else if (e.shiftKey || e.buttons & 2) this.roll = wrap(this.roll - dx * 0.009);
+        else {
+          this.yaw = wrap(this.yaw + dx * 0.009);
+          this.tilt = wrap(this.tilt + dy * 0.009);
+        }
       }
+      this.refresh();
     };
-    el.onpointerup = (e) => {
-      if (!pointers.delete(e.pointerId) || this.landingMode) return;
-      if (!dragged) {
-        const now = Date.now();
-        if (now - lastTap < 330) this.reset();
-        lastTap = now;
+    const release = (e) => {
+      if (!pointers.delete(e.pointerId) || pointers.size) return;
+      if (!dragged && e.type === 'pointerup') {
+        const now = performance.now();
+        if (!tap || now - tap.at > 330 || tap.point.distanceTo(start) * scale > 42) {
+          tap = { at: now, point: start };
+          return;
+        }
+        const pose = this.getPose();
+        this.restorePose(
+          this.landingMode
+            ? { ...pose, landYaw: 0, landTilt: 0 }
+            : { landYaw: this.landYaw, landTilt: this.landTilt },
+        );
       }
+      tap = null;
+      this.poseChanged();
     };
-    el.onpointercancel = el.onlostpointercapture = (e) => pointers.delete(e.pointerId);
+    el.onpointerup = el.onpointercancel = el.onlostpointercapture = release;
+    el.oncontextmenu = (e) => e.preventDefault();
     el.onwheel = (e) => {
-      if (this.landingMode) return;
       e.preventDefault();
       this.stopPreview();
-      if (e.shiftKey) {
-        this.roll -= (e.deltaY || e.deltaX) * 0.003;
-        this.refresh();
-      } else zoom(this.zoom * Math.exp(-e.deltaY * 0.001));
+      const delta = (e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? HEIGHT : 1);
+      if (this.landingMode) orbit(delta * 0.5, 0);
+      else if (e.shiftKey) this.roll = wrap(this.roll - delta * 0.003);
+      else this.zoom = limitZoom(this.zoom * Math.exp(-delta * 0.001));
+      this.refresh();
+      clearTimeout(wheel);
+      wheel = setTimeout(() => this.poseChanged(), 160);
     };
   }
 }

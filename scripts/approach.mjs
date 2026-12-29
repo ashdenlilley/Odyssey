@@ -1,4 +1,4 @@
-import { demoDescent } from '../web/landing.js';
+import { demoDescent, landing } from '../web/landing.js';
 import assert from 'node:assert/strict';
 import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -57,9 +57,9 @@ function fixture(options = {}) {
   };
   const ship = { type: 'SPACESHIP', class_name: 'ANVL_Arrow', flight: { state, instruments: i } };
   const settings = { ...approachDefaults, ...options };
-  function read(ms = 50, session = 1) {
+  function read(ms = 50, session = 1, sequence) {
     time += ms;
-    const data = approach.read(ship, session, settings, time);
+    const data = approach.read(ship, session, settings, time, sequence);
     assert(data.events.length <= 1);
     return data;
   }
@@ -350,3 +350,184 @@ for (const fast of [false, true]) {
     fast ? ['sink', 'terrain', 'pullup', '10', 'touchdown'] : ['500', '100', '50', '20', '10', 'touchdown'],
   );
 }
+
+// The trend is time-based, bounded and independent of touch repaints.
+{
+  const { read, i, ship, approach } = fixture();
+  ship.flight.state.gear = 'DEPLOYED';
+  i.radar_altitude = 50;
+  i.vertical_speed_indicator = -2;
+  const start = read(0, 1, 0);
+  for (let seq = 1; seq <= 120; seq++) {
+    i.radar_altitude = 50 - seq / 10;
+    const current = read(50, 1, seq);
+    const copy = read(0, 1, seq);
+    assert.equal(copy.trace.length, current.trace.length);
+    assert.deepEqual(copy.events, []);
+    assert.equal(current.warning, null);
+    assert(current.trace.length <= 101);
+    if (seq > 20) assert(Math.abs(current.closure - 2) < 0.001);
+    if (seq > 100) assert.equal(current.trace.at(-1).at - current.trace[0].at, 5000);
+  }
+  assert.equal(start.trace.length, 1);
+  assert.equal(read(1000, 1, 120).trace.length, 101);
+  assert.equal(read(50, 1, 121).trace.length, 1);
+  approach.toggle();
+  assert.equal(read(0, 1, 121).active, false);
+  assert.equal(read(50, 2, 122).trace.length, 1);
+  ship.class_name = 'ORIG_400i';
+  assert.equal(read(50, 2, 123).trace.length, 1);
+  i.radar_altitude = null;
+  assert.deepEqual(read().trace, []);
+}
+
+// Level flight over terrain closing at 8 m/s: one reactive caution, no
+// synthetic sink rate, no automatic LAND and no pull-up from closure alone.
+{
+  const { read, i, ship } = fixture();
+  ship.annunciators = { prox: 'MAJOR_FLASHING' };
+  const heard = [];
+  for (let t = 0; t < 50; t++) {
+    i.radar_altitude = 42 - t * 0.4;
+    const x = read();
+    assert.equal(x.prox, 'MAJOR_FLASHING');
+    assert.equal(x.active, false);
+    assert.equal(x.seconds, null);
+    if (t >= 12) {
+      assert.equal(x.warning, 'clearance');
+      assert(Math.abs(x.closure - 8) < 0.001);
+    }
+    heard.push(...x.events);
+  }
+  assert.deepEqual(heard, ['clearance']);
+  i.vertical_speed_indicator = -10;
+  assert.deepEqual(read().events, ['pullup']);
+  i.radar_altitude = 0;
+  const lost = read();
+  assert.equal(lost.prox, 'MAJOR_FLASHING');
+  assert.equal(lost.warning, null);
+  assert.equal(lost.closure, null);
+  ship.annunciators.prox = 'UNSPECIFIED';
+  assert.equal(read().prox, null);
+}
+
+// One bad radar return, a step change, and velocity lag during a flare
+// must not each be misread as sustained additional closure.
+for (const mode of ['spike', 'step', 'flare', 'missing VSI']) {
+  const { i, read } = fixture(manual);
+  for (let t = 0; t < 60; t++) {
+    i.vertical_speed_indicator = mode === 'missing VSI' ? null : 0;
+    i.radar_altitude = 55;
+    if (mode === 'spike' && t === 20) i.radar_altitude = 1;
+    if (mode === 'step' && t >= 20) i.radar_altitude = 8;
+    if (mode === 'missing VSI') i.radar_altitude -= t * 0.5;
+    if (mode === 'flare') {
+      i.vertical_speed_indicator = t < 30 ? -10 : -1;
+      i.radar_altitude = 80 - Math.min(t, 30) * 0.5 - Math.max(0, t - 30) * 0.05;
+    }
+    assert.equal(read().warning, null, mode);
+  }
+}
+
+// A sudden acceleration low on final merits one advisory. A single bad
+// vertical rate is ignored, and terrain takes precedence as risk increases.
+{
+  const { state, i, read } = fixture();
+  state.gear = 'DEPLOYED';
+  i.radar_altitude = 95;
+  i.vertical_speed_indicator = -1;
+  for (let t = 0; t <= 20; t++) read();
+  i.vertical_speed_indicator = -6;
+  assert.equal(read().warning, null);
+  i.vertical_speed_indicator = -1;
+  for (let t = 0; t < 10; t++) assert.equal(read().warning, null);
+  i.vertical_speed_indicator = -5;
+  const heard = [];
+  for (let t = 0; t < 24; t++) {
+    i.radar_altitude -= 0.25;
+    heard.push(...read().events);
+  }
+  assert.deepEqual(heard, ['unstable']);
+  i.radar_altitude = 22;
+  assert.deepEqual(read().events, ['terrain']);
+  i.vertical_speed_indicator = -1;
+  assert.equal(read().warning, null);
+}
+
+// Touchdown quality is derived solely from the last airborne sample. It
+// is available for recording even with manual LAND closed.
+for (const [vsi, label] of [
+  [-2, 'Soft'],
+  [-4, 'Firm'],
+  [-5, 'Hard'],
+  [1, 'Unrated'],
+  [null, 'Unrated'],
+]) {
+  const { state, i, read } = fixture(manual);
+  state.gear = 'DEPLOYED';
+  Object.assign(i, { radar_altitude: 1, vertical_speed_indicator: vsi, speed: 6 });
+  read();
+  Object.assign(i, { radar_altitude: 0, vertical_speed_indicator: 0, speed: 0 });
+  state.is_landed = true;
+  const x = read();
+  assert.deepEqual(x.touchdown, {
+    label,
+    sink: label === 'Unrated' ? null : -vsi,
+    speed: 6,
+    height: 1,
+    gear: 'DEPLOYED',
+  });
+  assert.deepEqual(x.events, []);
+  assert.equal(read().touchdown, null);
+  state.is_landed = false;
+  read();
+  state.is_landed = true;
+  assert.equal(read(850).touchdown, null);
+}
+
+// The checklist is only an observer. Commands remain on the four explicit
+// pads. Distinguish a deploying component from a confirmed deployment.
+{
+  const { ship, state, i, settings, read } = fixture();
+  state.gear = 'DEPLOYING';
+  state.vtol = 'DEPLOYED';
+  ship.lights_enabled = false;
+  ship.annunciators = { prox: 'MINOR_ON' };
+  settings.checklist = ['gear', 'vtol', 'lights', 'coupled'];
+  const render = () =>
+    landing({
+      frame: { vehicle: { state: ship } },
+      approach: read(),
+      assist: settings,
+      demo: false,
+      available: () => false,
+    });
+  const { right } = render();
+  assert.match(right, /data-prox="MINOR_ON"/);
+  assert.match(right, /deploying/);
+  assert.match(right, /class="land-checks" data-open="cockpit"/);
+  assert.match(right, /data-check="gear" data-state="pending"/);
+  assert.match(right, /data-check="vtol" data-state="done"/);
+  assert.match(right, /data-check="lights" data-state="pending"/);
+  assert.match(right, /data-check="coupled" data-state="unknown"/);
+  assert.equal(right.match(/data-quick=/g).length, 4);
+  assert.match(render().left, /land-trace/);
+  state.gear = 'DEPLOYED';
+  assert.match(render().right, /data-check="gear" data-state="done"/);
+  settings.checklist = [];
+  assert.doesNotMatch(render().right, /land-checks/);
+  i.radar_altitude = 4;
+  i.vertical_speed_indicator = -2;
+  const flare = render();
+  assert.match(flare.left, /time-scale/);
+  assert.doesNotMatch(flare.left, /Urgent|Caution/);
+  i.vertical_speed_indicator = -8;
+  assert.match(render().left, /Urgent/);
+  i.vertical_speed_indicator = -0.01;
+  assert.doesNotMatch(render().left, /time-scale/);
+  i.radar_altitude = null;
+  assert.doesNotMatch(render().left, /land-trace|time-scale/);
+}
+console.log(
+  'PASS: Five-second trace, closure consistency, PROX, unstable approach, touchdown and checklist.',
+);

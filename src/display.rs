@@ -7,6 +7,11 @@ use std::{fs, io, path::Path};
 struct Pin {
     id: String,
     mouse: bool,
+    #[serde(default = "default_refresh")]
+    refresh_cursor: bool,
+}
+fn default_refresh() -> bool {
+    true
 }
 
 impl Default for Pin {
@@ -14,6 +19,7 @@ impl Default for Pin {
         Self {
             id: String::new(),
             mouse: true,
+            refresh_cursor: true,
         }
     }
 }
@@ -21,24 +27,20 @@ impl Default for Pin {
 impl Pin {
     fn load(path: &Path) -> io::Result<Self> {
         match fs::read(path) {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Ok(bytes) => {
+                let mut pin: Self = serde_json::from_slice(&bytes)?;
+                // Match the ID exported by enumerate() and used to mark
+                // the selected button, even for a mixed-case saved path.
+                pin.id.make_ascii_uppercase();
+                Ok(pin)
+            }
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e),
         }
     }
 
     fn save(&self, path: &Path) -> io::Result<()> {
-        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-        let mut file = fs::File::create_new(&tmp)?;
-        let write = serde_json::to_writer(&mut file, self)
-            .map_err(io::Error::from)
-            .and_then(|_| file.sync_all());
-        drop(file);
-        let result = write.and_then(|_| fs::rename(&tmp, path));
-        if result.is_err() {
-            let _ = fs::remove_file(&tmp);
-        }
-        result
+        crate::controls::replace_file(path, &serde_json::to_vec(self)?)
     }
 
     fn selected<'a>(&self, items: &'a [Display]) -> Option<&'a Display> {
@@ -285,6 +287,7 @@ mod windows {
         parked: bool,
         deadline: Option<Instant>,
         watching: bool,
+        load_error: Option<String>,
         error: Option<String>,
     }
 
@@ -306,7 +309,8 @@ mod windows {
                 parked: false,
                 deadline: None,
                 watching: false,
-                error,
+                load_error: error,
+                error: None,
             }
         }
         pub fn locked(&self) -> bool {
@@ -325,9 +329,9 @@ mod windows {
 
         pub fn state(&self) -> Value {
             json!({
-                "items": self.items, "pinned": self.pin.id, "mouse": self.pin.mouse,
+                "items": self.items, "pinned": self.pin.id, "mouse": self.pin.mouse,"cursor":self.pin.refresh_cursor,
                 "parked": self.parked, "bypassed": self.bypassed, "supported": true,
-                "error": self.error,
+                "error": self.error.as_ref().or(self.load_error.as_ref()),
             })
         }
 
@@ -358,10 +362,21 @@ mod windows {
             due
         }
 
-        pub fn set_mouse(&mut self, enabled: bool) -> Result<(), String> {
+        pub fn cursor_recovery(&self) -> bool {
+            self.pin.refresh_cursor && !self.parked && !self.bypassed
+        }
+        pub fn set_pointer(
+            &mut self,
+            mouse: Option<bool>,
+            cursor: Option<bool>,
+        ) -> Result<(), String> {
+            if self.load_error.is_some() {
+                return Err("Select a display before replacing unreadable display settings".into());
+            }
             let next = Pin {
                 id: self.pin.id.clone(),
-                mouse: enabled,
+                mouse: mouse.unwrap_or(self.pin.mouse),
+                refresh_cursor: cursor.unwrap_or(self.pin.refresh_cursor),
             };
             next.save(&self.path)
                 .map_err(|e| format!("Cannot save display.json: {e}"))?;
@@ -422,8 +437,9 @@ mod windows {
 
         pub fn choose(&mut self, window: &Window, id: String) -> Result<(), String> {
             let next = Pin {
-                id,
+                id: id.to_ascii_uppercase(),
                 mouse: self.pin.mouse,
+                refresh_cursor: self.pin.refresh_cursor,
             };
             if !next.id.is_empty() {
                 self.items = enumerate(window).map_err(|e| format!("Cannot list displays: {e}"))?;
@@ -439,7 +455,7 @@ mod windows {
             self.pin = next;
             self.bypassed = false;
             self.parked = false;
-            self.error = None;
+            self.load_error = None;
             self.refresh(window);
             Ok(())
         }
@@ -447,7 +463,10 @@ mod windows {
         pub fn refresh(&mut self, window: &Window) {
             self.deadline = None;
             match enumerate(window) {
-                Ok(items) => self.items = items,
+                Ok(items) => {
+                    self.items = items;
+                    self.error = None;
+                }
                 Err(err) => {
                     self.error = Some(format!("Display discovery failed: {err}"));
                     self.items.clear();
@@ -455,9 +474,6 @@ mod windows {
             }
             if !self.locked() {
                 return;
-            }
-            if !self.items.is_empty() {
-                self.error = None;
             }
             let target = self.pin.selected(&self.items);
             if let Some(display) = target {
@@ -616,8 +632,20 @@ mod tests {
         let pin = Pin {
             id: r"\\?\DISPLAY#EDGE#1".into(),
             mouse: false,
+            refresh_cursor: false,
         };
+        fs::write(&path, br#"{"id":"edge-a","mouse":false}"#).unwrap();
+        let legacy = Pin::load(&path).unwrap();
+        assert!(legacy.refresh_cursor && !legacy.mouse);
         pin.save(&path).unwrap();
+        assert_eq!(Pin::load(&path).unwrap(), pin);
+        Pin {
+            id: pin.id.to_ascii_lowercase(),
+            mouse: false,
+            refresh_cursor: false,
+        }
+        .save(&path)
+        .unwrap();
         assert_eq!(Pin::load(&path).unwrap(), pin);
         Pin::default().save(&path).unwrap();
         assert_eq!(Pin::load(&path).unwrap(), Pin::default());

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
@@ -12,6 +12,8 @@
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="systems.css" />
     <link rel="stylesheet" href="landing.css" />
+    <link rel="stylesheet" href="recorder.css" />
+    <link rel="stylesheet" href="flight.css" />
     <script defer src="bundle.js"></script>
   </head>
   <body>
@@ -22,12 +24,14 @@
         <header>
           <button id="link" data-open="link"></button>
           <div id="server-badge"></div>
+          <div id="suggestion" hidden></div>
           <button id="ship" data-open="model"></button>
-          <div id="proximity" role="alert" hidden></div>
+          <button id="proximity" data-open="warnings" aria-live="assertive" hidden></button>
           <button id="land" data-land hidden></button>
           <button id="setup" data-open="settings" aria-label="Display settings"></button>
         </header>
         <div id="stage">
+          <div id="tunnel" aria-hidden="true"></div>
           <div id="table-grid" aria-hidden="true"></div>
           <div id="reticle"></div>
           <div id="faces"></div>
@@ -62,7 +66,7 @@
         <div id="field-right" class="zone"></div>
       </section>
       <button id="survival" role="alert" data-pilot-alert hidden></button>
-      <div id="threat" role="alert" hidden></div>
+      <button id="threat" data-open="warnings" aria-live="assertive" hidden></button>
       <div id="flash" role="status" hidden></div>
       <div id="modal" hidden></div>
       <div role="status" id="toast" hidden></div>

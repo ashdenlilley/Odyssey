@@ -29,8 +29,11 @@ for (const file of models) {
   const offset = 0.041;
   let min = 1,
     minScale = 1;
-  for (const pitch of [36, 45, 68, 88]) {
-    const tilt = (pitch * Math.PI) / 180,
+  for (const pitch of [0, 36, 45, 68, 88, 112, 180, 225, 270, 345]) {
+    const angle = (pitch * Math.PI) / 180;
+    const tilt = Math.min(1.54, Math.max(Math.PI / 5, Math.asin(Math.abs(Math.sin(angle))))),
+      ct = Math.cos(angle - tilt),
+      st = Math.sin(angle - tilt),
       cy = 8.8 * Math.sin(tilt),
       cz = 8.8 * Math.cos(tilt);
     // A second sweep banks the hull inside the same compass. Sample
@@ -44,7 +47,7 @@ for (const file of models) {
         c = Math.cos(yaw),
         s = Math.sin(yaw);
       const t = performance.now();
-      const k = profile.fit(tilt, yaw, 8.8, offset, roll);
+      const k = profile.fit(tilt, yaw, 8.8, offset, roll, angle);
       elapsed += performance.now() - t;
       count++;
       assert(k > 0 && k <= 1);
@@ -56,10 +59,12 @@ for (const file of models) {
           r = 0.58 + side * 0.021;
         for (let j = 0; j < v.length; j += 3) {
           const bx = cr * v[j] - sr * v[j + 1];
-          const by = sr * v[j] + cr * v[j + 1];
+          const bank = sr * v[j] + cr * v[j + 1];
+          const depth = v[j + 2] * c - bx * s;
+          const by = ct * bank - st * depth;
           const f = (cy - y) / (cy - k * by);
           const x = f * k * (bx * c + v[j + 2] * s);
-          const z = f * (k * (v[j + 2] * c - bx * s) + offset) + (1 - f) * cz;
+          const z = f * (k * (st * bank + ct * depth) + offset) + (1 - f) * cz;
           min = Math.min(min, r - Math.sqrt(x * x + z * z));
         }
       }

@@ -40,6 +40,7 @@ export class WarningMonitor {
     if (
       !shields ||
       vehicle.master_mode?.mode === 'NAVIGATION' ||
+      vehicle.power?.powerplants === false ||
       vehicle.power?.shield_generators === false ||
       vehicle.power?.shield_emitters === false
     ) {
