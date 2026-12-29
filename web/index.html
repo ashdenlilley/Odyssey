@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' odyssey:; script-src 'self' odyssey: 'wasm-unsafe-eval'; style-src 'self' odyssey: 'unsafe-inline'; font-src data:; img-src 'self' blob: data:; connect-src 'self' odyssey: blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="icon" href="data:," />
+    <title>Odyssey · Flight displays</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="systems.css" />
+    <link rel="stylesheet" href="landing.css" />
+    <script defer src="bundle.js"></script>
+  </head>
+  <body>
+    <main id="deck" data-theme="mono">
+      <section class="mfd" id="left" aria-label="Left display"></section>
+      <section id="approach-left" class="zone" aria-label="Landing guidance" hidden></section>
+      <section id="core" aria-label="Ship hologram">
+        <header>
+          <button id="link" data-open="link"></button>
+          <div id="server-badge"></div>
+          <button id="ship" data-open="model"></button>
+          <div id="proximity" role="alert" hidden></div>
+          <button id="land" data-land hidden></button>
+          <button id="setup" data-open="settings" aria-label="Display settings"></button>
+        </header>
+        <div id="stage">
+          <div id="table-grid" aria-hidden="true"></div>
+          <div id="reticle"></div>
+          <div id="faces"></div>
+          <canvas
+            id="gl"
+            width="840"
+            height="538"
+            aria-label="Drag to rotate the ship, twist two fingers to bank, pinch or scroll to zoom. Double tap to reset."
+          ></canvas>
+          <div id="model-message"></div>
+          <div id="readouts"></div>
+          <div id="weapon-markers" aria-hidden="true"></div>
+        </div>
+        <div id="meters"></div>
+        <div id="views" hidden></div>
+      </section>
+      <section id="approach-right" class="zone" aria-label="Landing controls" hidden></section>
+      <section class="mfd" id="right" aria-label="Right display"></section>
+      <section id="away" aria-label="Pilot station" hidden>
+        <header id="away-bar"></header>
+        <div id="field-left" class="zone"></div>
+        <div id="bio">
+          <div class="projection"></div>
+          <canvas
+            id="pilot"
+            width="432"
+            height="576"
+            aria-label="Pilot hologram. Drag to turn, double tap to reset."
+          ></canvas>
+          <div id="vitals"></div>
+        </div>
+        <div id="field-right" class="zone"></div>
+      </section>
+      <button id="survival" role="alert" data-pilot-alert hidden></button>
+      <div id="threat" role="alert" hidden></div>
+      <div id="flash" role="status" hidden></div>
+      <div id="modal" hidden></div>
+      <div role="status" id="toast" hidden></div>
+    </main>
+  </body>
+</html>

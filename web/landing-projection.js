@@ -1,0 +1,312 @@
+import * as T from 'three';
+
+const W = 1120,
+  H = 538;
+const labels = { side: 'SIDE', perspective: '45° PERSPECTIVE', top: 'TOP' };
+const marks = [0, 2, 5, 10, 20, 50, 100, 200, 350, 600];
+// A logarithmic ruler devotes the lower two thirds to the last 100 m.
+export function heightIndex(meters) {
+  if (!Number.isFinite(meters) || meters < 0) return null;
+  return Math.min(1, Math.log1p(meters / 4) / Math.log1p(600 / 4));
+}
+
+// Fit the extrema of the actual occupied mesh cells. This keeps the
+// projection centered even for asymmetric hulls and very wide wings.
+function framing(kind, width, profile, hasHeight, left) {
+  const quarter = kind === 'perspective',
+    side = kind === 'side';
+  const rotation = new T.Euler(
+    side ? 0 : quarter ? Math.PI / 4 : Math.PI / 2,
+    side ? -Math.PI / 2 : quarter ? -Math.PI / 4 : 0,
+  );
+  const box = new T.Box2();
+  const point = new T.Vector3();
+  const distance = 8.8;
+  const orientation = new T.Quaternion().setFromEuler(rotation);
+  for (const b of profile.boxes)
+    for (let i = 0; i < 8; i++) {
+      point.set(b[i & 1], b[2 + ((i >> 1) & 1)], b[4 + (i >> 2)]).applyQuaternion(orientation);
+      if (quarter) point.multiplyScalar(distance / (distance - point.z));
+      box.expandByPoint(point);
+    }
+  const size = box.getSize(new T.Vector2());
+  const center = box.getCenter(new T.Vector2());
+  const inset = left && hasHeight ? 76 : 0;
+  const available = width - inset;
+  const maxH = !hasHeight ? 390 : side ? 218 : quarter ? 310 : 385;
+  const scale = Math.min((available * (side ? 0.8 : 0.83)) / size.x, maxH / size.y);
+  const cx = width * 0.5 + inset * 0.5;
+  const cy = !hasHeight ? 255 : side ? 238 + scale * size.y * 0.5 : quarter ? 306 : 262;
+  const camera = quarter
+    ? new T.PerspectiveCamera(
+        T.MathUtils.radToDeg(2 * Math.atan(H / (2 * scale * distance))),
+        width / H,
+        5.6,
+        13,
+      )
+    : new T.OrthographicCamera(
+        -width / (2 * scale),
+        width / (2 * scale),
+        H / (2 * scale),
+        -H / (2 * scale),
+        5.6,
+        13,
+      );
+  camera.position.z = distance;
+  camera.setViewOffset(
+    width,
+    H,
+    width * 0.5 - cx + scale * center.x,
+    cy - H * 0.5 - scale * center.y,
+    width,
+    H,
+  );
+  return { camera, rotation };
+}
+
+function graphics() {
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const overlay = new T.CanvasTexture(canvas);
+  overlay.generateMipmaps = false;
+  overlay.minFilter = T.LinearFilter;
+  return overlay;
+}
+
+function letter(overlay, modes, hasHeight) {
+  const ctx = overlay.image.getContext('2d');
+  ctx.clearRect(0, 0, W, H);
+  const line = (x, y, u, v, power = 1) => {
+    ctx.strokeStyle = 'rgba(255,255,255,' + power + ')';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x + 0.5, y + 0.5);
+    ctx.lineTo(u + 0.5, v + 0.5);
+    ctx.stroke();
+  };
+  if (modes.length > 1) line(W * 0.5, 48, W * 0.5, H - 48, 0.3);
+  ctx.textAlign = 'left';
+  for (const [i, kind] of modes.entries()) {
+    const x = (W / modes.length) * i + 25;
+    ctx.fillStyle = '#fff';
+    ctx.font = '650 18px Oxanium, sans-serif';
+    ctx.letterSpacing = '1.8px';
+    ctx.fillText(labels[kind], x + 31, 35);
+    line(x, 28, x + 19, 28);
+    line(x, 32, x + 12, 32, 0.55);
+  }
+  if (hasHeight) {
+    ctx.textAlign = 'right';
+    ctx.font = '650 15px Oxanium, sans-serif';
+    ctx.letterSpacing = '0px';
+    ctx.fillStyle = '#fff';
+    ctx.fillText('M', 52, 73);
+    for (const h of marks) {
+      const y = Math.round(475 - heightIndex(h) * 376);
+      ctx.fillText(h === 600 ? '600+' : h, 51, y + 5);
+      line(60, y, 74, y, 0.86);
+    }
+    for (let i = 0; i <= 80; i++) {
+      const y = Math.round(475 - (i * 376) / 80);
+      line(68, y, 74, y, 0.45);
+    }
+    line(75, 99, 75, 475, 0.36);
+  }
+  overlay.needsUpdate = true;
+}
+
+// Reproject a reference grid into the view ray. The table and the mirrored
+// underside move with radar height. Neither represents a detected pad,
+// terrain slope, landing gear clearance or a collision prediction.
+function instrument(ship, overlay) {
+  return new T.ShaderMaterial({
+    depthWrite: false,
+    depthTest: false,
+    uniforms: {
+      craft: { value: ship.texture },
+      overlay: { value: overlay },
+      height: { value: -1 },
+      mode: { value: 0 },
+      hue: { value: new T.Vector3() },
+    },
+    vertexShader: `
+      varying vec2 st;
+      void main(){ st=uv; gl_Position=vec4(position.xy,0.,1.); }
+    `,
+    fragmentShader: `
+      uniform sampler2D craft,overlay;
+      uniform float height;
+      uniform int mode;
+      uniform vec3 hue;
+      varying vec2 st;
+      float pulse(float x,float width){
+        x/=width;
+        return 1./(1.+x*x);
+      }
+      float lattice(vec2 p){
+        vec2 d=abs(fract(p+.5)-.5)/max(fwidth(p),vec2(.00001));
+        return 1.-smoothstep(.05,1.05,min(d.x,d.y));
+      }
+      vec3 table(vec2 screen, vec2 pos, float w, bool side, bool plan){
+        float ground=plan?262.:mix(side?238.:259.,side?78.:109.,height);
+        vec2 p=pos-vec2(0.,ground);
+        float elevation=side?.155:plan?1.:.7071068;
+        float slope=side?1./240.:plan?0.:1./710.;
+        float perspective=max(.22,1.-p.y*slope);
+        vec2 field=vec2(p.x,p.y/elevation)/perspective;
+        float radius=side?w*.41:plan?min(232.,w*.39)*mix(1.,.72,height):min(w*.42,324.);
+        float aspect=side?1.26:plan?1.:1.27;
+        vec2 local=field*vec2(1.,aspect);
+        float rho=length(local);
+        float d=rho-radius;
+        float dd=max(fwidth(rho),1.);
+        float theta=atan(local.y,local.x);
+        float screenMask=smoothstep(0.,30.,screen.y)*smoothstep(0.,28.,538.-screen.y);
+        float soft=(1.-smoothstep(.62,1.48,rho/radius));
+        float fade=soft*screenMask;
+        float tick=abs(fract(theta*22.918312+.5)-.5);
+        float notch=abs(fract(theta*1.909859+.5)-.5);
+        float ticks=(1.-smoothstep(.027,.106,tick))*(1.-smoothstep(4.,7.,abs(d+13.)));
+        float beacon=1.-smoothstep(.044,.061,notch);
+        float rim=pulse(d/dd,.72)+.48*pulse((d+5.)/dd,.64);
+        float lip=pulse((d+18.)/dd,.64)*(.3+.7*beacon);
+        float streak=pulse(d/dd,6.);
+        float glass=(rim*.79+lip*.78+streak*.16+ticks*.32)*(.62+.4*beacon);
+        // The near lip has thickness and a narrow, brighter return.
+        if(!plan){
+          float lower=length(vec2(local.x,(p.y+9.)*aspect/(elevation*perspective)))-radius;
+          glass+=smoothstep(.0,20.,-p.y)*(.34*pulse(lower/dd,.82)+.08*pulse((lower+d)/(2.*dd),4.));
+        }
+        float radial=pulse((rho-.63*radius)/dd,.76)+.76*pulse((rho-.32*radius)/dd,.6);
+        float spacing=side?42.:32.;
+        float grid=lattice(field/spacing);
+        float fine=lattice(field/(spacing*.25));
+        vec2 dots=abs(fract(field/spacing+.5)-.5);
+        float nodes=1.-smoothstep(.01,.055,length(dots));
+        float axis=1.-smoothstep(.3,1.65,min(abs(p.x),abs(p.y)));
+        float bed=(.08+.065*grid+.035*fine+.16*nodes+.17*radial+.17*axis)*fade;
+        float edge=(1.-smoothstep(.88,.98,abs(pos.x)/(w*.5)));
+        vec3 ice=mix(hue,vec3(.48,.96,1.),.6);
+        vec3 result=(bed*hue+glass*ice*screenMask)*edge;
+        if(!plan){
+          vec2 mirrorUV=vec2(st.x,(ground-1.28*p.y)/538.);
+          vec4 reflection=texture2D(craft,mirrorUV);
+          result+=reflection.rgb*.21*soft*smoothstep(.0,8.,-p.y)*(1.-height);
+          float fall=1.-smoothstep(0.,1.,abs(p.x)/(radius*.8));
+          float beam=fall*max(0.,1.-abs(p.y-35.)/155.)*.095;
+          float line=1.-smoothstep(.3,1.55,abs(p.y));
+          result+=hue*beam+ice*line*.28*edge;
+          // Short dotted witness lines measure the projected gap. On
+          // touchdown the chevrons meet without claiming a gear state.
+          float span=abs(pos.x)-w*.442;
+          float gap=(side?238.:259.)-ground;
+          float endpoint=min(abs(p.y),abs(p.y-gap));
+          float baseline=(1.-smoothstep(.3,1.5,endpoint))*(1.-smoothstep(7.,9.,abs(span)));
+          float drop=(1.-smoothstep(.25,1.3,abs(span)))*step(0.,p.y)*step(p.y,gap);
+          float dash=smoothstep(.3,.7,sin(screen.y*.9));
+          float pointer=(1.-smoothstep(.5,2.,abs(abs(span)-p.y)))*(1.-smoothstep(3.,6.,abs(p.y)));
+          result+=ice*(.48*baseline+.65*drop*dash+.72*pointer);
+          result+=hue*.24*pulse(span,6.)*pulse(p.y,5.);
+        }
+        return result;
+      }
+      void main(){
+        vec2 screen=st*vec2(1120.,538.);
+        float width=mode==3?560.:1120.;
+        bool left=screen.x<width;
+        bool side=mode==0||(mode==3&&left);
+        bool plan=mode==2;
+        float offset=(left&&height>=0.)?38.:0.;
+        vec2 pos=vec2(mod(screen.x,width)-width*.5-offset,screen.y);
+        vec3 color=vec3(0.);
+        if(height>=0.){
+          color=table(screen,pos,width-2.*offset,side,plan);
+          color*=smoothstep(76.,126.,screen.x);
+          float sy=63.+height*376.;
+          float x=screen.x-77.;
+          float y=abs(screen.y-sy);
+          float triangle=step(.0,x)*step(x,13.)*(1.-smoothstep(x*.60,x*.60+1.,y));
+          float rail=step(63.,screen.y)*step(screen.y,sy)*(1.-smoothstep(.5,1.6,abs(x)));
+          color+=mix(hue,vec3(.9,1.,1.),.74)*(triangle+rail*.68);
+          color+=hue*pulse(x,4.)*pulse(y,6.);
+        }
+        vec4 ship=texture2D(craft,st);
+        color=color*(1.-ship.a*.78)+ship.rgb;
+        float text=texture2D(overlay,st).a;
+        color=mix(color,mix(hue,vec3(.95,1.,1.),.7),text);
+        gl_FragColor=vec4(color,max(ship.a,max(color.r,max(color.g,color.b))));
+      } `,
+  });
+}
+
+export class LandingProjection {
+  constructor() {
+    this.target = new T.WebGLRenderTarget(W, H, { depthBuffer: false });
+    this.overlay = graphics();
+    this.material = instrument(this.target, this.overlay);
+    this.scene = new T.Scene();
+    this.scene.add(new T.Mesh(new T.PlaneGeometry(2, 2), this.material));
+    this.camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 2);
+    this.camera.position.z = 1;
+  }
+  request(mode, meters, now, reduced) {
+    const index = heightIndex(meters);
+    if (mode === this.mode && this.targetHeight === index) return false;
+    const interpolate =
+      this.mode === mode && this.targetHeight != null && index != null && now - this.at < 500 && !reduced;
+    this.origin = interpolate ? this.level(now) : index;
+    this.targetHeight = index;
+    this.duration = interpolate ? T.MathUtils.clamp(now - this.at, 42, 150) : 0;
+    this.at = now;
+    this.mode = mode;
+    return true;
+  }
+  level(now) {
+    if (!this.duration) return this.targetHeight;
+    return T.MathUtils.lerp(this.origin, this.targetHeight, Math.min(1, (now - this.at) / this.duration));
+  }
+  draw(holo, now) {
+    const { engine, ship, profile, shader } = holo;
+    const modes = this.mode === 'dual' ? ['side', 'perspective'] : [this.mode];
+    const width = W / modes.length;
+    const key = [this.mode, this.targetHeight != null, holo.tint].join(':');
+    const level = this.level(now) ?? -1;
+    const updated = key !== this.key || this.ship !== ship;
+    const moving = this.duration > 0 && now - this.at < this.duration;
+    if (!updated && level === this.material.uniforms.height.value) return moving;
+    if (updated) {
+      this.key = key;
+      this.ship = ship;
+      letter(this.overlay, modes, this.targetHeight != null);
+      this.material.uniforms.mode.value = ['side', 'perspective', 'top', 'dual'].indexOf(this.mode);
+      this.material.uniforms.hue.value.copy(shader.uniforms.hue.value);
+      // Cache the shaded ship once per view. During a descent only the
+      // inexpensive table quad needs updating, including in dual view.
+      if (holo.canvas.width !== W || holo.canvas.height !== H) engine.setSize(W, H, false);
+      holo.resizeTarget(width, H);
+      this.target.scissorTest = true;
+      for (const [i, kind] of modes.entries()) {
+        this.target.viewport.set(i * width, 0, width, H);
+        this.target.scissor.copy(this.target.viewport);
+        if (ship) {
+          const { camera, rotation } = framing(kind, width, profile, this.targetHeight != null, i === 0);
+          holo.capture(this.target, camera, rotation);
+        } else {
+          engine.setRenderTarget(this.target);
+          engine.clear();
+        }
+      }
+      engine.setRenderTarget(null);
+    }
+    this.material.uniforms.height.value = level;
+    engine.render(this.scene, this.camera);
+    return moving;
+  }
+  invalidate() {
+    this.duration = 0;
+    this.at = -Infinity;
+    this.key = null;
+    this.ship = null;
+  }
+}

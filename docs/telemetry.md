@@ -1,0 +1,71 @@
+# Star Citizen 5.0 telemetry
+
+## Connect on the gaming PC
+
+1. In Star Citizen, open **Options → Comms, FOIP, VR & Head Tracking**. Keep **Local Services Access** on **Local Only**.
+2. Set **Game Telemetry** to **Yes**. Copy the **Game Telemetry Passphrase** into Odyssey. The standard port is **2942**. This passphrase belongs to the telemetry service. Never enter a game account password.
+3. Take a pilot seat for vehicle data. The service can connect in menus or on foot, when there may be no ship to display.
+4. For the optional performance readings, enable **Game Telemetry Debug Info**. For SDK controls, enable **Game Telemetry Actions** in the game and arm those controls in Odyssey. Windows [keyboard shortcuts](controls.md) are separate and enabled by default on fresh profiles. For read-only use, disable keyboard shortcuts as well as SDK controls.
+
+The [RSI telemetry guide](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/) describes the game settings. Regenerating the passphrase breaks existing connections. Reconnect with the new value if the game rejects the old one.
+
+## What a live frame can supply
+
+| Topic | Available when reported by the game | Limits in 5.0 |
+| --- | --- | --- |
+| Ship | Class ID, manufacturer, localized name and vehicle type | A GLB filename may differ from the class ID. |
+| Attitude and flight | Compass heading in degrees, speed, climb, altitude, G-force, hydrogen, quantum fuel and boost | No pitch or roll. Heading alone cannot reconstruct full attitude. |
+| Protection | Shield level and one bubble, two faces or four faces in forward, aft, left, right order. Overall vehicle health includes equipment and structural damage. | No separate hull integrity, damage locations, individual component health or color thresholds. A health tint is illustrative. |
+| Power and systems | Nine system switches, ten warning lights, doors, flight assists, HUD settings, master mode, landing gear and VTOL | No power allocation counts, generation totals or emission signatures. |
+| Weapons | Current preset, each weapon's power and readiness, preset membership, weapon settings, decoy and noise counts | No per-gun ammunition counts, target telemetry, scan results or communications roster. |
+| Travel | Named location hierarchy, jurisdiction, armistice status, quantum drive state and calibration | Destination, remaining distance and arrival estimate are conditional. |
+| Player | Vitals, local environment, seat, role, operator mode, credits, CrimeStat, tracked contract and life events | Contracts can be absent. The game sends details once per revision. |
+| Performance | Optional frame times, memory, network, shard and server metrics | The game refreshes debug statistics about once per second. |
+
+The [5.0.0 API reference](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/) and the SDK's [message definitions](https://github.com/cig-oss/starcitizen-sdk/blob/sc-5.0.5/crates/sc-telemetry-proto/proto/sc/game/telemetry/v1/types.proto) define availability and units. The interface may change between releases.
+
+## Warnings, controls and sensors
+
+The [MISL annunciator](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/sc-game-telemetry-v1/messages/vehicleannunciator/) drives an on-screen warning while minor or major alerts are active. The sound plays once per onset subject to cooldown. The feed gives no incoming missile range, direction or time to impact. Quantum travel ETA relates only to the drive. [Countermeasure counts](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/sc-game-telemetry-v1/messages/countermeasures/) are summed by type. A decrease with the same number of reporting units in consecutive received inventories triggers the corresponding effect. A gap, rearm, change of seat or new vehicle establishes a fresh baseline.
+
+Both power pages use Weapons, Thrusters, Shield, Quantum, Radar, Life support and Coolers in that order. The nine [power switches](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/sc-game-telemetry-v1/messages/vehiclepowerstate/) include separate shield generators and emitters. The Shield column represents generators. Emitters, power plant and gravity appear in the top strip. [Quantum travel state](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/sc-game-telemetry-v1/enums/quantumtravelstate/) provides the read-only fourth column when present. The game does not publish a cockpit column order or component-level pips. The checked [5.0 action list](https://github.com/Sokren/sc-telemetry-deck/blob/f708cf718ad0048d321e0afceacd89ab907815ef/schema/actions.json) provides group switches and no allocation actions. The current connection determines which actions can actually be sent.
+
+[Force feedback](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/sc-game-telemetry-v1/messages/forcefeedbackframe/) provides axis resistance and damping. These values have no attitude angles or signed angular rates. **Signals** labels these separately from the compass and shows how long a heading has remained unchanged. **Performance** adds stick shaker and recoil intensity and the optional universe clock. [Actor vitals](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/sc-game-telemetry-v1/messages/actorvitals/) supply an overall health gauge. The pilot displays that gauge and reacts to [downed and death events](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/sc-game-telemetry-v1/messages/gameevent/). No injury sites or limb severities are inferred.
+
+## Checking readings in flight
+
+Tap the connection indicator and choose **Signals**. The frame counter, class ID, selected model file and higher precision numbers come from the latest received frame and local lookup. A changing counter with a fixed value means the received frames contain the same reading to the displayed precision. Signals only displays this data while the dialog is open. It writes no log.
+
+[RSI’s flight instrument schema](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/sc-game-telemetry-v1/messages/vehicleflightinstruments/) supplies a compass bearing in degrees, plus a separate optional quantum fuel fraction from 0 to 1. The cockpit and Flight displays wrap to 000.0° at north. The center meter, Flight and Quantum Travel use the same tank value even without a drive state. Zero is an empty tank. No reading hides the meter. Spool and calibration are separate values.
+
+Power switches supply the state for the interactive controls, subsystem icons and normal on/off status lamps. An illuminated icon has a bright filled background. Dashed outlines mean read-only. A minor or major warning always takes precedence in the warning strip. **Diagnostics** and **Signals** let you compare the reported power switch with the raw cockpit annunciator, which can differ. A keyboard tap alone never changes a live switch on screen.
+
+## Automatic layout
+
+The app ignores leftover vehicle and actor readings on the front end and loading screen. A turret frame, GUNNER crew role or TURRET operator mode selects the gunner layout first. Otherwise a vehicle state opens the two MFDs. An actor without vehicle controls opens the pilot layout, including EVA and passenger seats. An empty frame gives a waiting view. A ship name or location alone cannot identify a cockpit. The location hierarchy uses the last available display name for the local area. This API provides named places, with no on-foot terrain map or precise map coordinates.
+
+The pilot uses the [actor vitals](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/sc-game-telemetry-v1/messages/actorvitals/) and environmental messages. For timed contracts it subtracts the server-synchronized frame time from the contract deadline. Debug readings and contextual shortcuts are one tap away. Available QCK actions depend on the session and the local keyboard profile.
+
+## Data handling and failure behavior
+
+The Rust adapter uses the unmodified [CIG Rust SDK sc-5.0.5](https://github.com/cig-oss/starcitizen-sdk/releases/tag/sc-5.0.5) with the 5.0.4 schema. It only connects to the IPv4 loopback address. The game's gRPC endpoint uses an unencrypted local connection. The adapter excludes the passphrase from display packets. There is no frame recording. On Windows the optional **Save on this PC** choice uses [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) under the current Windows user with a port-bound secret. No passphrase is written to JSON or browser storage. Saving occurs when a syntactically valid key is submitted. If the game rejects it, replace or forget it. Other platforms use the key for the current connection only.
+
+## Update timing
+
+The game's default 20 Hz stream provides a new frame about every 50 ms. Odyssey wakes the window when a frame, connection change or command result arrives. This removes the previous independent 50 ms polling delay. The actual time from game state to pixels still depends on game sampling, OS scheduling, rendering and the display.
+
+With Follow heading enabled, only the hologram and shield labels interpolate over the shortest arc between bearings. This trades up to one 50 ms sample interval of visual delay for smoother motion. The display snaps to the first sample, a change of at least 45°, a new sample after a gap over 200 ms, or a reduced-motion update. It stops rendering once the final sample is reached. The instruments, alerts and control paths do not use the interpolated reading.
+
+Only one display wake can be pending for a connection. If the UI falls behind, the next wake delivers the newest state. The adapter sends the action list once per live session. It retains only the latest frame, current contract details, action list and last command result. Short-lived events can pass between display refreshes.
+
+After two seconds without an advancing sequence number, a one-shot timer clears readings and revokes the current control session. Duplicates cannot revive a frozen view. The next fresh frame supplies a new session and action list. Normal connection failures use the SDK's retry delay. A rejected passphrase requires a new connection.
+
+A fresh frame lights the connection icon. With an advertised action list you can enable SDK actions in the lobby and retain that choice on entering play. This indicates local consent. The API does not report the actual state of the game's Game Telemetry Actions setting. An active in-game frame is required for input. The game pause menu suspends commands. Leaving the game session invalidates outstanding requests and requires re-arming direct actions on return. Menus in the app isolate their own controls from the underlying MFDs.
+
+Direct controls use only names supplied by the current session's `ListTriggerableActions`. A deliberate input sends one request with no repeat or automatic retry. A charged command can specify a hold of 1–10,000 ms only when the game reports that action as holdable. The RPC runs on the SDK thread. A waiting tap expires after 250 ms or a session change. The game can refuse actions for context, rate limits, or disabled controls. The response wakes the display even if the frame sequence has not advanced. A control response never overrides an instrument reading.
+
+## Verification
+
+Run `cargo test --locked telemetry::` after building the web assets. The tests use CIG's loopback mock server and synthetic frames. They check authentication, optional fields, face ordering, burst coalescing, frozen and silent streams, recovery, tap and hold dispatch, rejection, and contract revisions. The mock cannot verify a particular installed game patch, cockpit, or physical display.
+
+This is an independent companion for Star Citizen. RSI and Cloud Imperium Games do not support or endorse it. The SDK's developer terms and notice accompany Odyssey in `LICENSE-CIG` and `NOTICE`.

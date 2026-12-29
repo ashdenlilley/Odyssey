@@ -1,0 +1,64 @@
+name: Windows build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  msvc:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
+      CARGO_BUILD_TARGET: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install Rust for MSVC
+        run: rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
+      - name: Install Protocol Buffers
+        run: choco install protoc --yes --no-progress
+      - run: protoc --version
+      - run: npm ci
+      - run: npm run build
+      - name: Verify manufacturer themes, motion and alert rules
+        run: npm run check
+      - run: cargo test --locked
+      - run: cargo build --locked --release
+      - name: Stage executable, documentation and licenses
+        shell: pwsh
+        run: |
+          New-Item -Path dist -ItemType Directory -Force
+          Copy-Item -Path target/x86_64-pc-windows-msvc/release/odyssey.exe, scripts/Watch-Odyssey.ps1, assets/odyssey.svg, assets/odyssey.ico, README.md, src/telemetry/LICENSE-CIG, src/telemetry/NOTICE -Destination dist
+          New-Item -Path dist/User -ItemType Directory -Force
+          Copy-Item -LiteralPath 'assets/profile/Open profile.cmd', 'assets/profile/README.txt' -Destination dist/User
+          Copy-Item -Path docs, licenses -Destination dist -Recurse
+          if (Get-ChildItem -Path dist -Recurse -Filter *.glb) {
+            throw 'Ship models must stay outside the build artifact.'
+          }
+      - name: Check the bundled watcher in Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $script = (Resolve-Path -LiteralPath dist/Watch-Odyssey.ps1).Path
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$tokens, [ref]$errors)
+          if ($errors.Count) { throw ($errors | Out-String) }
+          . $script -Check
+          if (-not (Test-OdysseyLaunch -GameIds @(1) -PreviousIds @() -AlreadyRunning $false)) { throw 'Missed game start' }
+          if (Test-OdysseyLaunch -GameIds @() -PreviousIds @(1) -AlreadyRunning $false) { throw 'Launched after exit' }
+          if (Test-OdysseyLaunch -GameIds @(1) -PreviousIds @(1) -AlreadyRunning $false) { throw 'Repeated launch' }
+          if (Test-OdysseyLaunch -GameIds @(2) -PreviousIds @() -AlreadyRunning $true) { throw 'Duplicate instance' }
+          if (-not (Test-OdysseyLaunch -GameIds @(2) -PreviousIds @(1) -AlreadyRunning $false)) { throw 'Missed game restart' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Odyssey-Windows-x64
+          path: dist/
+          if-no-files-found: error

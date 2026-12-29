@@ -1,0 +1,14 @@
+/target
+/node_modules
+/dist
+/web/bundle.js
+*.log
+.DS_Store
+controls.json
+/SCmodels
+/screenshots
+
+/display.json
+/settings.json
+*.dpapi
+User/

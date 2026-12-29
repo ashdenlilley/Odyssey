@@ -1,0 +1,29 @@
+{
+  "name": "odyssey-mfd",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild web/main.js --bundle --loader:.woff2=dataurl --loader:.wav=binary --loader:.svg=dataurl --minify --target=es2020 --outfile=web/bundle.js",
+    "icons": "node scripts/icons.mjs",
+    "preview": "npm run build && node scripts/preview.mjs",
+    "check": "node scripts/warnings.mjs && node scripts/heading.mjs && node scripts/palettes.mjs && node scripts/approach.mjs",
+    "test": "npm run build && npm run check && node scripts/test.mjs && node scripts/stations.mjs && node scripts/instruments.mjs && node scripts/switches.mjs && node scripts/hologram.mjs && node scripts/anatomy.mjs && node scripts/update40.mjs && node scripts/projection.mjs && node scripts/systems.mjs && node scripts/landing.mjs",
+    "motion": "npm run build && node scripts/motion.mjs",
+    "render": "npm run build && node scripts/render.mjs",
+    "clearance": "node scripts/clearance.mjs",
+    "models": "npm run build && node scripts/models.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/exo-2": "^6.0.1",
+    "@fontsource-variable/oxanium": "^6.0.0",
+    "@fontsource/rajdhani": "^6.0.0",
+    "morphdom": "^2.7.8",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
+    "prettier": "^3.10.3"
+  },
+  "version": "0.5.0"
+}

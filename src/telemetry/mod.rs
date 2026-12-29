@@ -1,0 +1,485 @@
+//! The SDK task holds one current view. Wake the UI on changes, never on a
+//! polling interval. Neither a telemetry frame nor a display wake sends input.
+
+mod frame;
+
+use sc_telemetry_client::{self as sdk, ConnectionStatus, Dial, Passphrase};
+use sc_telemetry_proto::v1::{
+    ActorCrewRole, ActorOperatorMode, GameState, TelemetryStreamResponse,
+    TriggerGameActionStatus as ActionStatus, game_event::GameEventType,
+};
+use serde_json::{Value, json};
+use std::{
+    cell::Cell,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
+};
+use tokio::sync::{mpsc, watch};
+
+const STALE: Duration = Duration::from_secs(2);
+const CONNECTING: &str = "Connecting to Star Citizen";
+const FROZEN: &str = "Telemetry frozen. Waiting for a new frame.";
+// A queued webview message from a previous Connect must never match a new Link.
+static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
+
+pub struct Link {
+    view: watch::Receiver<View>,
+    commands: mpsc::Sender<Tap>,
+    pending: Arc<AtomicBool>,
+    delivered: Cell<Option<u64>>,
+    armed: Arc<AtomicU64>,
+}
+
+struct Publisher {
+    armed: Arc<AtomicU64>,
+    state: watch::Sender<View>,
+    pending: Arc<AtomicBool>,
+    wake: Box<dyn Fn() + Send>,
+}
+
+impl Publisher {
+    // Set the pending bit under the watch write lock. take_update clears it
+    // under the matching read lock. Call the OS proxy after releasing the lock.
+    fn update(&self, change: impl FnOnce(&mut View)) {
+        let mut notify = false;
+        self.state.send_modify(|view| {
+            notify = !self.pending.swap(true, Ordering::Relaxed);
+            // No pending wake means the preceding batch was already drained.
+            // Only the newest life transition within this batch may survive.
+            if notify {
+                view.pending_life = None;
+            }
+            change(view);
+        });
+        if notify {
+            (self.wake)();
+        }
+    }
+
+    // A stale or replaced stream invalidates in-flight controls, even if the
+    // UI was blocked long enough to miss the intermediate disconnect.
+    fn reset(&self, mut next: View) {
+        self.update(|view| {
+            next.session = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
+            next.scope = next.session;
+            *view = next;
+        });
+    }
+}
+
+struct Tap {
+    session: u64,
+    name: String,
+    hold_ms: Option<u32>,
+    at: Instant,
+}
+
+// A connected SDK stream also carries the main menu and loading screens.
+// Use the typed SDK state, never the UI's station or a cached vehicle frame.
+#[derive(Clone, Copy, PartialEq)]
+enum Play {
+    Inactive,
+    Suspended,
+    OnFoot,
+    Vehicle,
+}
+
+impl Play {
+    fn from_frame(frame: &TelemetryStreamResponse) -> Self {
+        match frame.game.as_ref() {
+            Some(game) if game.state() == GameState::InGame => {
+                if game.menu_open {
+                    Self::Suspended
+                } else if frame.turret.is_some()
+                    || frame.vehicle.as_ref().is_some_and(|v| v.state.is_some())
+                    || frame
+                        .actor
+                        .as_ref()
+                        .and_then(|a| a.state.as_ref())
+                        .is_some_and(|a| {
+                            a.crew_role() == ActorCrewRole::Gunner
+                                || a.operator_mode() == ActorOperatorMode::Turret
+                        })
+                {
+                    Self::Vehicle
+                } else if frame.actor.is_some() {
+                    Self::OnFoot
+                } else {
+                    Self::Suspended
+                }
+            }
+            _ => Self::Inactive,
+        }
+    }
+}
+
+struct View {
+    // A fresh session invalidates queued WebView input at every game boundary.
+    // An explicit SDK opt-in in the lobby remains valid for the game it enters.
+    session: u64,
+    scope: u64,
+    status: &'static str,
+    message: &'static str,
+    frame: Value,
+    actions: Value,
+    result: Value,
+    updated: Option<Instant>,
+    play: Play,
+    pending_life: Option<(u64, &'static str, Instant)>,
+}
+
+impl View {
+    fn new(status: &'static str, message: &'static str) -> Self {
+        Self {
+            session: 0,
+            scope: 0,
+            status,
+            message,
+            frame: Value::Null,
+            actions: json!([]),
+            result: Value::Null,
+            updated: None,
+            play: Play::Inactive,
+            pending_life: None,
+        }
+    }
+
+    fn observe_life(
+        &mut self,
+        frame: &TelemetryStreamResponse,
+        play: Play,
+        sequence: u64,
+        at: Instant,
+    ) {
+        if play != Play::OnFoot
+            || frame
+                .actor
+                .as_ref()
+                .and_then(|actor| actor.state.as_ref())
+                .is_some_and(|state| state.crew_role() == ActorCrewRole::Pilot)
+        {
+            self.pending_life = None;
+            return;
+        }
+        let Some(events) = &frame.events else { return };
+        let event = events.events.iter().rev().find_map(|e| match e.r#type() {
+            GameEventType::ActorDowned => Some("ACTOR_DOWNED"),
+            GameEventType::ActorDead => Some("ACTOR_DEAD"),
+            GameEventType::ActorSpawn => Some("ACTOR_SPAWN"),
+            GameEventType::ActorRespawn => Some("ACTOR_RESPAWN"),
+            _ => None,
+        });
+        if let Some(kind) = event {
+            self.pending_life = Some((sequence, kind, at));
+        }
+    }
+
+    fn stale(&self) -> bool {
+        self.updated.is_some_and(|time| time.elapsed() >= STALE)
+    }
+
+    fn fresh(&self) -> bool {
+        self.status == "connected" && self.updated.is_some() && !self.stale()
+    }
+
+    fn active(&self) -> bool {
+        self.fresh() && matches!(self.play, Play::OnFoot | Play::Vehicle)
+    }
+
+    fn can_arm(&self) -> bool {
+        self.fresh() && self.actions.as_array().is_some_and(|a| !a.is_empty())
+    }
+
+    fn enabled(&self, armed: &AtomicU64) -> bool {
+        self.scope != 0 && self.scope == armed.load(Ordering::Relaxed) && self.can_arm()
+    }
+
+    fn sdk_status(&self) -> &'static str {
+        if !self.fresh() {
+            return self.message;
+        }
+        if !self.can_arm() {
+            return "No SDK actions advertised. Check Game Telemetry Actions and reconnect.";
+        }
+        match self.play {
+            Play::Inactive => "Waiting for a game session",
+            Play::Suspended if self.frame["game"]["menu_open"] == true => {
+                "Close the game menu to send commands"
+            }
+            Play::Suspended => "Waiting for a player or seat",
+            _ => "SDK actions available",
+        }
+    }
+
+    fn allows(&self, armed: &AtomicU64, name: &str, hold_ms: Option<u32>) -> bool {
+        self.active()
+            && self.enabled(armed)
+            && self.actions.as_array().is_some_and(|actions| {
+                actions.iter().any(|action| {
+                    action["name"] == name && (hold_ms.is_none() || action["holdable"] == true)
+                })
+            })
+    }
+}
+
+impl Link {
+    /// Drain the newest view. Repeated wake events and old links cannot replay
+    /// frames. The allowlist is constant during a session, so send it once.
+    pub fn take_update(&self) -> Option<Value> {
+        let current = self.view.borrow();
+        if !self.pending.swap(false, Ordering::Relaxed) {
+            return None;
+        }
+        let frozen;
+        let view = if current.stale() {
+            frozen = View::new("disconnected", FROZEN);
+            &frozen
+        } else {
+            &current
+        };
+        let live = (view.status == "connected").then_some(current.session);
+        let previous = self.delivered.replace(live);
+        let mut packet = json!({
+            "session": current.session,
+            "status": view.status,
+            "message": view.message,
+            "enabled": view.enabled(&self.armed),
+            "canArm": view.can_arm(),
+            "canSend": view.active(),
+            "sdkStatus": view.sdk_status(),
+        });
+        packet["frame"] = view.frame.clone();
+        // Keep the SDK's raw events intact. Include a missed transition only
+        // if a newer frame superseded it before this wake reached the UI.
+        if let Some((sequence, kind, at)) = view.pending_life
+            && view.frame["header"]["sequence"] != sequence
+            && at.elapsed() < STALE
+        {
+            packet["frame"]["life_event"] = json!({"sequence": sequence, "type": kind});
+        }
+        packet["result"] = view.result.clone();
+        if live.is_none() || previous != live {
+            packet["actions"] = view.actions.clone();
+        }
+        Some(packet)
+    }
+
+    pub fn enable(&self, session: u64, enabled: bool) -> bool {
+        let view = self.view.borrow();
+        if view.session == session && self.delivered.get() == Some(session) {
+            let scope = if enabled && view.can_arm() {
+                view.scope
+            } else {
+                0
+            };
+            self.armed.store(scope, Ordering::Relaxed);
+        }
+        view.enabled(&self.armed)
+    }
+
+    pub fn active_session(&self) -> Option<u64> {
+        let view = self.view.borrow();
+        (self.delivered.get() == Some(view.session) && view.active()).then_some(view.session)
+    }
+
+    #[cfg(any(windows, test))]
+    pub fn flight_active(&self) -> bool {
+        let view = self.view.borrow();
+        self.delivered.get() == Some(view.session) && view.active() && view.play == Play::Vehicle
+    }
+
+    /// The RPC runs on the SDK thread and posts its own wake for feedback.
+    pub fn trigger(&self, name: &str) -> Result<(), String> {
+        self.request(name, None)
+    }
+
+    pub fn trigger_held(&self, name: &str, hold_ms: u32) -> Result<(), String> {
+        if !(1..=10_000).contains(&hold_ms) {
+            return Err("Hold duration must be 1–10000 ms".into());
+        }
+        self.request(name, Some(hold_ms))
+    }
+
+    fn request(&self, name: &str, hold_ms: Option<u32>) -> Result<(), String> {
+        let view = self.view.borrow();
+        if self.delivered.get() != Some(view.session) || !view.allows(&self.armed, name, hold_ms) {
+            return Err("Action unavailable on this telemetry link".into());
+        }
+        self.commands
+            .try_send(Tap {
+                session: view.session,
+                name: name.into(),
+                hold_ms,
+                at: Instant::now(),
+            })
+            .map_err(|_| "Telemetry controls busy or disconnected".into())
+    }
+}
+
+/// Start one session on the local gaming PC. Dropping the Link closes the
+/// watch receiver, which cancels the SDK task and any outstanding RPC.
+pub fn start(passphrase: Passphrase, port: u16, wake: impl Fn() + Send + 'static) -> Link {
+    let (state, view) = watch::channel(View::new("connecting", CONNECTING));
+    let (commands, requests) = mpsc::channel(1);
+    let pending = Arc::new(AtomicBool::new(false));
+    let armed = Arc::new(AtomicU64::new(0));
+    let link = Link {
+        armed: armed.clone(),
+        view,
+        commands,
+        pending: pending.clone(),
+        delivered: Cell::new(None),
+    };
+    let output = Publisher {
+        armed,
+        state,
+        pending,
+        wake: Box::new(wake),
+    };
+    let dial = Dial {
+        addr: format!("127.0.0.1:{port}"),
+        passphrase: Some(passphrase),
+        after_rejection: false,
+        fast_until: None,
+    };
+    std::thread::spawn(move || {
+        let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        else {
+            output.reset(View::new("error", "Cannot start telemetry client"));
+            return;
+        };
+        rt.block_on(async {
+            let (senders, game) = sdk::channels();
+            let task = sdk::stream::spawn(dial, senders);
+            tokio::select! {
+                biased;
+                _ = output.state.closed() => {}
+                _ = read_frames(&output, game.clone()) => {
+                    output.reset(View::new("error", "Telemetry client stopped"));
+                }
+                _ = handle_taps(&output, game.channel, requests) => {}
+            }
+            task.abort();
+        });
+    });
+    link
+}
+
+async fn read_frames(output: &Publisher, mut game: sdk::Receivers) {
+    let mut sequence = None;
+    let mut live = false;
+    let expiry = tokio::time::sleep(STALE);
+    tokio::pin!(expiry);
+    loop {
+        tokio::select! {
+            biased;
+            change = game.status.changed() => {
+                if change.is_err() { return; }
+                sequence = None;
+                live = false;
+                let next = match &*game.status.borrow_and_update() {
+                    ConnectionStatus::Unauthenticated => View::new("error", "Game Telemetry Passphrase rejected"),
+                    ConnectionStatus::Disconnected { .. } | ConnectionStatus::Stale =>
+                        View::new("disconnected", "Game unavailable. Retrying."),
+                    ConnectionStatus::Connecting => View::new("connecting", CONNECTING),
+                    ConnectionStatus::Connected => View::new("connecting", "Waiting for first frame"),
+                };
+                output.reset(next);
+            }
+            // The one-shot also wakes the UI on a completely silent stream.
+            // Keep sequence: repeats of the last frame cannot revive controls.
+            _ = &mut expiry, if live => {
+                live = false;
+                output.reset(View::new("disconnected", FROZEN));
+            }
+            change = game.frames.changed() => {
+                if change.is_err() { return; }
+                let current = game.frames.borrow_and_update();
+                let Some(frame) = current.as_ref() else {continue};
+                let Some(header) = &frame.header else {continue};
+                if sequence.is_some_and(|previous| header.sequence <= previous) { continue; }
+                sequence = Some(header.sequence);
+                let now = Instant::now();
+                expiry.as_mut().reset((now + STALE).into());
+                let play = Play::from_frame(frame);
+                let rendered = frame::to_json(frame, &game.contract.borrow());
+                let actions = (!live).then(|| Value::Array(game.actions.borrow().iter()
+                    .flat_map(|list| list.iter())
+                    .map(|a| json!({"name": a.action_name, "category": a.category, "holdable": a.holdable}))
+                    .collect()));
+                output.update(|view| {
+                    // Loading can end one game and start another without
+                    // closing gRPC. Revoke old commands even if the UI misses
+                    // every intermediate frame. Pause only suspends input.
+                    if live && (view.play == Play::Inactive) != (play == Play::Inactive) {
+                        view.session = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
+                        if play == Play::Inactive {
+                            view.scope = view.session;
+                        }
+                        view.result = Value::Null;
+                    }
+                    if let Some(actions) = actions { view.actions = actions; }
+                    view.observe_life(frame, play, header.sequence, now);
+                    view.play = play;
+                    view.frame = rendered;
+                    view.updated = Some(now);
+                    view.status = "connected";
+                    view.message = "Live";
+                });
+                live = true;
+            }
+        }
+    }
+}
+
+async fn handle_taps(
+    output: &Publisher,
+    channel: sdk::ChannelReceiver,
+    mut requests: mpsc::Receiver<Tap>,
+) {
+    let mut id = 0u64;
+    while let Some(tap) = requests.recv().await {
+        let Some(link) = channel.borrow().clone() else {
+            continue;
+        };
+        if output.state.borrow().session != tap.session {
+            continue;
+        }
+        // Never replay a stale tap after an RPC timeout or a session change.
+        let (ok, message) = if tap.at.elapsed() > Duration::from_millis(250)
+            || !output
+                .state
+                .borrow()
+                .allows(&output.armed, &tap.name, tap.hold_ms)
+        {
+            (false, "Tap expired")
+        } else {
+            match sdk::trigger_game_action(&link, &tap.name, tap.hold_ms).await {
+                Ok(ActionStatus::Ok) => (true, "Action accepted"),
+                Ok(ActionStatus::UnknownAction) => (false, "Unknown action"),
+                Ok(ActionStatus::MapInactive) => (false, "Unavailable in this mode"),
+                Ok(ActionStatus::RateLimited) => (false, "Game rate limit"),
+                Ok(ActionStatus::HoldNotAllowed) => (false, "Hold unavailable for this action"),
+                Ok(ActionStatus::Filtered) => (false, "Blocked by game"),
+                Ok(_) => (false, "Action rejected"),
+                Err(_) => (false, "Check Game Telemetry Actions"),
+            }
+        };
+        // Both publishers run in one select! on the same task. No await
+        // separates this session check from the write.
+        if output.state.borrow().session == tap.session {
+            id += 1;
+            output.update(|view| {
+                view.result = json!({"id": id, "name": tap.name, "ok": ok, "message": message});
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

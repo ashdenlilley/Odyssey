@@ -1,0 +1,265 @@
+import * as T from 'three';
+
+// CIG face order in ship space. The camera looks towards the bow (-Z).
+const angles = [0, Math.PI, -Math.PI / 2, Math.PI / 2];
+const turn = 2 * Math.PI;
+const halfHeight = 0.113;
+const radius = 0.58;
+const flare = 0.021;
+const clearance = 0.028;
+const cellCount = 18;
+function cellFor(value) {
+  return Math.min(cellCount - 1, Math.max(0, Math.floor((value + 0.5) * cellCount)));
+}
+
+// A grid of tight local boxes encloses all the original vertices. A few
+// hundred boxes suffice even for capital ships with millions of vertices.
+// This is constructed during the GLB bake and reused on each pose change.
+export class ShipProfile {
+  constructor() {
+    this.bins = new Array(cellCount ** 3);
+    this.boxes = [];
+  }
+  add({ x, y, z }) {
+    const cell = cellFor(x) + cellCount * (cellFor(y) + cellCount * cellFor(z));
+    const box = this.bins[cell];
+    if (!box) {
+      const b = (this.bins[cell] = [x, x, y, y, z, z]);
+      this.boxes.push(b);
+      return;
+    }
+    box[0] = Math.min(box[0], x);
+    box[1] = Math.max(box[1], x);
+    box[2] = Math.min(box[2], y);
+    box[3] = Math.max(box[3], y);
+    box[4] = Math.min(box[4], z);
+    box[5] = Math.max(box[5], z);
+  }
+  fit(tilt, yaw, distance, offset, roll = 0) {
+    const cy = distance * Math.sin(tilt),
+      cz = distance * Math.cos(tilt);
+    const cos = Math.cos(yaw),
+      sin = Math.sin(yaw);
+    const cRoll = Math.cos(roll),
+      sRoll = Math.sin(roll);
+    let scale = 1;
+    // Rays from the eye through each box corner must intersect both glass
+    // rim planes inside their discs. Solve that quadratic for hull scale.
+    // The wall flares beyond the convex hull of these two rims.
+    for (const side of [-1, 1]) {
+      const h = side * halfHeight,
+        r = radius + side * flare - clearance;
+      const u = cy - h,
+        z0 = cz * h + u * offset,
+        c = z0 * z0 - r * r * cy * cy;
+      for (const box of this.boxes) {
+        for (let i = 0; i < 8; i++) {
+          const bx = box[i & 1],
+            by = box[2 + ((i >> 1) & 1)],
+            z = box[4 + (i >> 2)];
+          // Bank about the ship's local fore-aft axis inside the shield
+          // compass. Its wall stays upright for all inspection angles.
+          const x = cRoll * bx - sRoll * by;
+          const y = sRoll * bx + cRoll * by;
+          const px = u * (cos * x + sin * z);
+          const pz = u * (cos * z - sin * x) - cz * y;
+          const a = px * px + pz * pz - r * r * y * y;
+          const b = z0 * pz + r * r * cy * y;
+          if ((a * scale + 2 * b) * scale + c > 0) scale = -c / (b + Math.sqrt(b * b - a * c));
+        }
+      }
+    }
+    return scale;
+  }
+}
+// The upper lip flares out, with a slight crown between the two glass edges.
+// A single continuous band represents a bubble, otherwise leave small gaps.
+// Coordinates on each piece are measured along the surface for the bevel.
+function plates(count) {
+  const span = turn / count - (count === 1 ? 0 : 0.112);
+  const steps = Math.ceil(224 / count);
+  const rows = 18;
+  const position = [],
+    surface = [],
+    indices = [];
+  for (let face = 0; face < count; face++) {
+    for (let row = 0; row <= rows; row++) {
+      const v = (2 * row) / rows - 1;
+      const r = radius + flare * v + 0.018 * (1 - v * v);
+      for (let col = 0; col <= steps; col++) {
+        const u = col / steps - 0.5;
+        const angle = angles[face] + span * u;
+        const x = Math.sin(angle),
+          z = -Math.cos(angle);
+        // Broad, slightly squared shoulders mirror the cockpit silhouette.
+        const i = position.length / 3;
+        position.push(r * x * (1 + 0.15 * z * z), halfHeight * v, r * z * (1 + 0.15 * x * x));
+        surface.push(span * u * radius, halfHeight * v, face);
+        if (row === rows || col === steps) continue;
+        const above = i + steps + 1;
+        indices.push(i, above, i + 1, i + 1, above, above + 1);
+      }
+    }
+  }
+  const mesh = new T.BufferGeometry();
+  mesh.setAttribute('position', new T.Float32BufferAttribute(position, 3));
+  mesh.setAttribute('surface', new T.Float32BufferAttribute(surface, 3));
+  mesh.setIndex(indices);
+  mesh.computeVertexNormals();
+  return { mesh, width: count === 1 ? 10 : (span * radius) / 2 };
+}
+
+function material(width, height, hull) {
+  return new T.ShaderMaterial({
+    side: T.DoubleSide,
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+    uniforms: {
+      hull: { value: hull },
+      charges: { value: new T.Vector4() },
+      tint: { value: new T.Vector3() },
+      halfSize: { value: new T.Vector2(0, halfHeight) },
+      center: { value: new T.Vector2(width / 2, height / 2) },
+    },
+    vertexShader: `
+      attribute vec3 surface;
+      uniform vec4 charges;
+      varying vec3 eye, n;
+      varying vec2 local;
+      varying float charge;
+      void main(){
+        local=surface.xy;
+        charge=charges[int(surface.z)];
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        eye=-p.xyz;
+        n=normalMatrix*normal;
+        gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader: `
+      uniform vec2 halfSize,center;
+      uniform sampler2D hull;
+      uniform vec3 tint;
+      varying vec3 eye,n;
+      varying vec2 local;
+      varying float charge;
+      float lobe(float position,float width){
+        float f=position/width;
+        return 1./(1.+f*f);
+      }
+      void main(){
+        // Round and polish the corners of each curved plate. Bevel width is
+        // in ship units, with a minimum anti-aliasing footprint in pixels.
+        vec2 delta=abs(local)-halfSize+0.024;
+        float d=0.024-length(max(delta,0.))-min(max(delta.x,delta.y),0.);
+        float aa=max(.001,fwidth(d));
+        float coverage=smoothstep(0.,aa,d);
+        float bevel=1.-smoothstep(.0,.017,d);
+        float rim=1.-smoothstep(0.,max(.005,aa*2.3),d);
+        float inner=lobe(d-.012,max(.0009,aa*.38));
+        if(charge<0. || coverage<=0.)discard;
+        vec3 view=normalize(eye);
+        vec3 N=normalize(n);
+        if(dot(N,view)<0.) N=-N;
+        float fresnel=pow(1.-clamp(dot(view,N),0.,1.),3.);
+        vec3 R=reflect(-view,N);
+        float vertical=local.y/halfSize.y;
+        vec3 hue=charge<.505 ? vec3(1.,.225,.14) : charge<.845 ? vec3(1.,.62,.19) : tint;
+        // Reflected light strips, a polished raised edge and a recessed
+        // secondary lip give the transparent plate two distinct interfaces.
+        float sx=R.x-.19*R.z;
+        float soft=lobe(sx+.58,.14)+.66*lobe(sx-.70,.15);
+        float strip=lobe(sx+.67,.024)+lobe(sx-.61,.016);
+        float window=lobe(R.z+.71-.14*R.x,.12);
+        float reflected=.24*soft+.25*strip+.37*fresnel+.14*window;
+        float strength=.23+.77*charge;
+        vec3 pearl=mix(hue,vec3(.86,1.,1.),.67);
+        vec3 light=mix(hue,vec3(.78,.98,1.),.28);
+        float flash=.5+.35*R.x+.25*R.z;
+        float lip=lobe(d-.006,max(.001,aa*.42));
+        float polished=rim*(.60+flash)+inner*.41+lip*.26+bevel*.22;
+
+        // Reconstruct the instrument graticule in a displaced ray through
+        // the bevel. A second, wider ray reflects the hull's normal target.
+        vec3 ray=refract(-view,N,1./1.49);
+        vec2 plane=gl_FragCoord.xy-center+ray.xy*(23.+24.*bevel+9.*vertical);
+        vec2 grid=abs(mod(plane+16.,32.)-16.);
+        float lines=1.-smoothstep(.1,1.35,min(grid.x,grid.y));
+        float ring=length(plane/vec2(1.31,1.));
+        float circles=lobe(ring-165.,.75)+lobe(ring-234.,.75);
+        vec2 lookup=plane*(.48-.27*vertical)+ray.xy*43.+R.xy*27.;
+        vec2 sampleUV=.5+lookup/(2.*center);
+        vec2 blur=1.1/center;
+        vec2 alt=vec2(blur.x,-blur.y);
+        vec4 image=(texture2D(hull,sampleUV-blur)+texture2D(hull,sampleUV+blur)+
+                    texture2D(hull,sampleUV-alt)+texture2D(hull,sampleUV+alt))*.25;
+        float ghost=image.a*(.12+.21*abs(image.g-.5));
+        float caustic=lobe(abs(vertical)-.86+.04*R.x,.04);
+        vec3 color=hue*(.48+.21*vertical)+pearl*(reflected+polished);
+        color+=light*(.27*lines+.29*circles+ghost+caustic*.26);
+        float alpha=.22+.075*vertical+.12*abs(vertical)+reflected+.49*fresnel;
+        alpha+=.51*bevel+.38*rim+.19*inner+.21*caustic+.30*ghost;
+        gl_FragColor=vec4(color,coverage*strength*clamp(alpha,.15,.97));
+      }`,
+  });
+}
+
+export class ShieldGlass {
+  constructor(width, height, hull) {
+    this.material = material(width, height, hull);
+    this.object = new T.Mesh(new T.BufferGeometry(), this.material);
+    this.object.visible = false;
+    this.key = '';
+  }
+  update(shields, rgb) {
+    const values = shields?.faces?.length ? shields.faces : [shields?.level];
+    const valid = [1, 2, 4].includes(values.length) && values.some(Number.isFinite);
+    const levels = values.map((v) =>
+      Number.isFinite(v) ? Math.round(T.MathUtils.clamp(v, 0, 1) * 100) : -100,
+    );
+    const key = valid ? levels.join('/') + ':' + rgb.join() : '';
+    if (key === this.key) return false;
+    this.key = key;
+    this.object.visible = valid;
+    if (!valid) return true;
+    const u = this.material.uniforms;
+    if (this.count !== levels.length) {
+      this.count = levels.length;
+      this.object.geometry.dispose();
+      const { mesh, width } = plates(this.count);
+      this.object.geometry = mesh;
+      u.halfSize.value.x = width;
+    }
+    u.tint.value.fromArray(rgb).multiplyScalar(1 / 255);
+    for (let i = 0; i < levels.length; i++) u.charges.value.setComponent(i, levels[i] / 100);
+    return true;
+  }
+  // Follow the local sector normal in screen space. Keep labels upright
+  // and inset diagonals to leave room for the corner instrument readouts.
+  labels(yaw) {
+    if (!this.object.visible) return;
+    const sectors = document.querySelectorAll('#faces .sector, .self .sector');
+    for (const el of sectors) {
+      const i = Number(el.dataset.index);
+      const text = el.querySelector('text');
+      if (!text || !Number.isInteger(i)) continue;
+      const angle = this.count === 1 ? 0 : angles[i] - yaw;
+      const x = Math.sin(angle),
+        y = -Math.cos(angle);
+      const px = Math.round(x * (346 - 150 * y * y));
+      let py = y * (225 - 28 * x * x) + 7;
+      if (py < -120 && el.closest('.self')) {
+        // Leave the two upper corners free for shield and hull readings.
+        py = T.MathUtils.lerp(py, -120, T.MathUtils.smoothstep(Math.abs(px), 42, 112));
+      }
+      py = Math.round(py);
+      const transform =
+        'translate(' +
+        (px - Number(text.getAttribute('x'))) +
+        ' ' +
+        (py - Number(text.getAttribute('y'))) +
+        ')';
+      if (el.getAttribute('transform') !== transform) el.setAttribute('transform', transform);
+    }
+  }
+}

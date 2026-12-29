@@ -1,0 +1,911 @@
+import { Approach } from './approach.js';
+import { Survival, survivalLabels } from './survival.js';
+import { preferences, adjustPref, guidancePanel } from './guidance.js';
+import { landing, views, warnings, demoDescent } from './landing.js';
+import { observeSystems, serverBadge, weaponMarkers } from './systems.js';
+import { installGlass } from './glass.js';
+import { combat } from './combat.js';
+import { linkBadge, linkDialog, showLink } from './link.js';
+import { compass } from './instruments.js';
+import { signals } from './signals.js';
+import logo from '../assets/odyssey.svg';
+import { touchBridge } from './touch.js';
+import { Pilot } from './pilot.js';
+import { station, preview, away, performancePanel, shortcuts } from './stations.js';
+import { displaySettings } from './displays.js';
+import {
+  audioPreferences,
+  restoreAudio,
+  armAudio,
+  announce,
+  processAudio,
+  resetAudio,
+  audioPanel,
+  bindAudio,
+} from './alerts.js';
+import { keyEditor, previewKeys } from './quick.js';
+import morphdom from 'morphdom';
+import appInfo from '../package.json' with { type: 'json' };
+import oxanium from '@fontsource-variable/oxanium/files/oxanium-latin-wght-normal.woff2';
+import exo from '@fontsource-variable/exo-2/files/exo-2-latin-wght-normal.woff2';
+import rajdhani from '@fontsource/rajdhani/files/rajdhani-latin-700-normal.woff2';
+import { Hologram } from './hologram.js';
+import { makers, themes, themeFor, identify, maker, title, sample, actions, slug } from './data.js';
+import { icon, esc, faces, meter, reticle } from './graphics.js';
+import { panel, pages, demoToggle, withDemoPower } from './panels.js';
+
+for (const [family, url, weight] of [
+  ['Oxanium', oxanium, '200 800'],
+  ['Exo', exo, '100 900'],
+  ['Rajdhani', rajdhani, '700'],
+]) {
+  const font = new FontFace(family, 'url(' + url + ')', { weight });
+  document.fonts.add(font);
+  font.load();
+}
+document.querySelector('link[rel=icon]').href = logo;
+const $ = (id) => document.getElementById(id);
+const resize = () => $('deck').style.setProperty('--scale', Math.min(innerWidth / 2560, innerHeight / 720));
+resize();
+addEventListener('resize', resize);
+const native = !!window.ipc;
+const send = (cmd, args = {}) => window.ipc?.postMessage(JSON.stringify({ cmd, ...args }));
+let stored = {};
+try {
+  stored = JSON.parse(localStorage.getItem('odyssey') || '{}') || {};
+} catch {}
+const approach = new Approach(),
+  survival = new Survival();
+const s = {
+  assist: preferences(stored.assist),
+  sides: ['Power Management', 'Configuration'].map((p, i) => ({
+    page: pages.includes(stored.pages?.[i]) ? stored.pages[i] : p,
+    tab: 'Gunnery',
+  })),
+  models: [],
+  manual: '',
+  theme: stored.paletteVersion === 4 && [...themes, 'mono'].includes(stored.theme) ? stored.theme : '',
+  tracking: stored.tracking ?? true,
+  demo: true,
+  frame: sample(),
+  status: 'demo',
+  message: '',
+  connected: false,
+  enabled: false,
+  api: [],
+  keys: [],
+  keyConfig: previewKeys(),
+  session: 0,
+  available(id) {
+    return this.keys.includes(id) || this.api.some((a) => a.name === (actions[id] || id));
+  },
+};
+let lastSettings, volumeTimer;
+function save() {
+  const settings = {
+    theme: s.theme,
+    tracking: s.tracking,
+    pages: s.sides.map((a) => a.page),
+    audio: audioPreferences(),
+    assist: s.assist,
+  };
+  const json = JSON.stringify(settings);
+  if (lastSettings === json) return;
+  lastSettings = json;
+  try {
+    localStorage.setItem('odyssey', JSON.stringify({ ...settings, paletteVersion: 4 }));
+  } catch {}
+  if (s.profile) send('save_settings', { settings });
+}
+document.addEventListener('audio-settings', () => {
+  clearTimeout(volumeTimer);
+  volumeTimer = setTimeout(save, 120);
+});
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'master') save();
+});
+function restore(profile) {
+  s.port = profile.port;
+  s.remember = profile.remember ?? profile.rememberAvailable;
+  const prefs = profile.settings;
+  if (prefs) {
+    s.theme = [...themes, 'mono'].includes(prefs.theme) ? prefs.theme : '';
+    s.tracking = prefs.tracking;
+    s.sides.forEach((side, i) => {
+      if (pages.includes(prefs.pages[i])) side.page = prefs.pages[i];
+    });
+    restoreAudio(prefs.audio);
+    s.assist = preferences(prefs.assist);
+  }
+  lastSettings = undefined;
+  save();
+}
+let noticeTimer, clockTimer;
+function notice(msg) {
+  clearTimeout(noticeTimer);
+  $('toast').textContent = msg;
+  $('toast').hidden = false;
+  noticeTimer = setTimeout(() => ($('toast').hidden = true), 2800);
+}
+const touch = touchBridge(s, notice);
+const pilot = new Pilot($('pilot'), notice);
+const holo = new Hologram($('gl'), $('model-message'));
+const combatUI = combat(holo, $('threat'), $('flash'));
+$('reticle').innerHTML = reticle();
+$('setup').innerHTML = icon('gear', 34);
+function paint(id, html) {
+  const el = $(id);
+  if (el.lastPaint === html) return false;
+  const next = el.cloneNode(false);
+  next.innerHTML = html;
+  morphdom(el, next, { childrenOnly: true });
+  el.lastPaint = html;
+  return true;
+}
+
+let demoTimer, boostTimer;
+function stopFlight() {
+  clearInterval(demoTimer);
+  clearTimeout(boostTimer);
+  if (s.demo && s.frame.vehicle?.state?.flight?.instruments?.boost)
+    s.frame.vehicle.state.flight.instruments.boost.engaged = false;
+  s.flying = false;
+}
+function flyDemo(fast) {
+  s.fastDemo = fast;
+  stopFlight();
+  const v = s.frame.vehicle.state;
+  s.flying = true;
+  v.flight.state.gear = 'DEPLOYED';
+  demoDescent(v, 0, fast);
+  approach.toggle();
+  const begin = performance.now();
+  demoTimer = setInterval(() => {
+    if (!s.demo || !s.flying || v !== s.frame.vehicle?.state) return stopFlight();
+    if (!demoDescent(v, (performance.now() - begin) / 1000, fast)) stopFlight();
+    update();
+  }, 50);
+}
+function guidance(current, field) {
+  const vehicle = current === 'ship' ? s.frame.vehicle?.state : null;
+  const scope = JSON.stringify([s.demo, s.session, current, vehicle?.class_name || vehicle?.name]);
+  if (s.alertScope !== scope) {
+    resetAudio();
+    survival.reset();
+    s.alertScope = scope;
+  }
+  const a = (s.approach = approach.read(vehicle, s.session, s.assist));
+  const { active, events } = survival.read(current === 'pilot' ? s.frame : null, s.session, s.assist);
+  if (!s.demo) processAudio(s.frame.vehicle?.state, s.session, s.assist);
+  for (const id of [...a.events, ...events]) announce(id, s.assist);
+  $('survival').hidden = !active.length;
+  if (active.length)
+    paint(
+      'survival',
+      icon('health', 24) +
+        active
+          .slice(0, 2)
+          .map((id) => survivalLabels[id])
+          .join(' · ') +
+        (active.length > 2 ? ' +' + (active.length - 2) : ''),
+    );
+  if (a.active !== s.landing) {
+    s.landing = a.active;
+    touch.cancel();
+    ping = null;
+    s.sides.forEach((side) => (side.menu = false));
+    $('deck').dataset.landing = String(a.active);
+    for (const id of ['approach-left', 'approach-right', 'views']) $(id).hidden = !a.active;
+    $('meters').hidden = a.active;
+    if (!a.active && s.flying) {
+      stopFlight();
+      vehicle.flight.instruments.vertical_speed_indicator = 0;
+    }
+    if (!a.active && s.demoMode === 'landing') s.demoMode = 'ship';
+  }
+  for (const id of ['left', 'right']) $(id).hidden = field || a.active;
+  const boost = vehicle?.flight?.instruments?.boost;
+  const warning = a.warning || (boost?.critical === true || boost?.reserves === 0 ? 'boost' : null);
+  $('proximity').hidden = !warning;
+  if (warning) {
+    $('proximity').dataset.warn = warning;
+    paint('proximity', warnings[warning]);
+  }
+  $('land').hidden = !vehicle || !!(vehicle.type && vehicle.type !== 'SPACESHIP');
+  paint('land', a.active ? icon('close', 23) + 'Exit' : icon('landing', 25) + 'Land');
+  if (field) {
+    holo.landing(null, null);
+    holo.boost(false, 0);
+  }
+}
+function update() {
+  observeSystems(s);
+  const current = station(s.frame);
+  const timer =
+    s.demo && current === 'pilot' && s.frame.actor?.state?.tracked_contract?.details?.ends_at_unix_ms;
+  if (timer && !clockTimer) clockTimer = setInterval(() => paint('field-right', away(s).right), 1000);
+  if (!timer && clockTimer) {
+    clearInterval(clockTimer);
+    clockTimer = null;
+  }
+  const field = current === 'pilot' || current === 'gunner';
+  if (current !== s.station) {
+    touch.cancel();
+    if ($('station-info')) dismiss();
+    s.station = current;
+    $('deck').dataset.station = current;
+    $('away').hidden = !field;
+    for (const id of ['left', 'core', 'right']) $(id).hidden = field;
+    if (field) {
+      s.sides.forEach((side) => (side.menu = false));
+      holo.load('');
+      holo.set(null, s.tint || [87, 152, 255], null);
+      paint('meters', '');
+      paint('faces', '');
+      s.charge = null;
+    }
+  }
+  guidance(current, field);
+  if (field) {
+    const vehicle = s.frame.vehicle?.state;
+    chooseTheme(
+      s.theme ||
+        (current === 'gunner' && vehicle
+          ? themeFor(vehicle.class_name, vehicle.manufacturer, vehicle.name)
+          : 'mono'),
+    );
+    const parts = away(s);
+    paint('away-bar', parts.toolbar);
+    paint('field-left', parts.left);
+    paint('field-right', parts.right);
+    paint('vitals', parts.center);
+    const hp = s.frame.actor?.vitals?.health;
+    const fraction =
+      hp?.max > 0 && Number.isFinite(hp.current) ? Math.max(0, Math.min(1, hp.current / hp.max)) : null;
+    if (s.indexed) pilot.set(s.customPilot, s.tint, fraction);
+  } else cockpit();
+  if ($('station-info'))
+    paint(
+      'station-info',
+      $('modal').querySelector('.performance') ? performancePanel(s.frame) : shortcuts(s),
+    );
+  modalStatus();
+}
+function chooseTheme(theme) {
+  if (!s.tint || $('deck').dataset.theme !== theme) {
+    $('deck').dataset.theme = theme;
+    s.tint = getComputedStyle($('deck')).getPropertyValue('--holo').trim().split(' ').map(Number);
+  }
+}
+function cockpit() {
+  const v = s.frame.vehicle?.state,
+    i = v?.flight?.instruments;
+  const identity = [v?.class_name, v?.manufacturer, v?.name, s.models.length].join('|');
+  if (s.identity !== identity) {
+    s.identity = identity;
+    s.match = identify(v, s.models);
+  }
+  const match = s.match;
+  const id = s.manual || match;
+  // A locally selected GLB is only a visual override in live mode.
+  const source = s.demo && s.manual ? themeFor(s.manual) : themeFor(v?.class_name, v?.manufacturer, v?.name);
+  chooseTheme(s.theme || (source === 'mono' && match ? themeFor(match) : source));
+  const label = s.manual || s.demo ? title(id || v?.class_name) : v?.name || title(id) || 'No vehicle';
+  const brand = maker(id) || v?.manufacturer || '';
+  const short = label.toLowerCase().startsWith(brand.toLowerCase() + ' ')
+    ? label.slice(brand.length + 1)
+    : label;
+  const large = short.length + brand.length > 20;
+  $('ship').classList.toggle('compact', large);
+  const tip = s.manual ? 'Manual model · ' + label : label;
+  if ($('ship').title !== tip) $('ship').title = tip;
+  paint(
+    'ship',
+    `<span>${esc(brand)}</span><b>${esc(short)}</b>${s.manual ? icon('lock', 18) : icon('down', 20)}`,
+  );
+  paint('link', linkBadge(s));
+  paint('server-badge', serverBadge(s.frame));
+  const linkClass = s.demo || !s.connected ? 'caution' : 'online';
+  if ($('link').className !== linkClass) $('link').className = linkClass;
+  if (holo.id !== id || (!id && s.emptyReason !== s.status + label)) {
+    s.emptyReason = s.status + label;
+    holo.load(
+      id,
+      !v
+        ? s.connected
+          ? 'No vehicle telemetry'
+          : s.message || 'Waiting for telemetry'
+        : s.models.length
+          ? 'No matching model'
+          : 'Select a model folder',
+    );
+  }
+  const heading = i?.heading;
+  const health = v?.health;
+  holo.set(
+    s.tracking ? heading : null,
+    health <= 0.5 && health != null
+      ? [255, 56, 37]
+      : health < 0.85 && health != null
+        ? [255, 149, 60]
+        : s.tint,
+    v?.shields,
+    s.tint,
+  );
+  holo.landing(s.landing ? s.assist.view : null, s.approach.radar);
+  holo.boost(!s.landing && i?.boost?.engaged, i?.boost?.output);
+  if (s.landing) {
+    const parts = landing(s);
+    paint('approach-left', parts.left);
+    paint('approach-right', parts.right);
+    paint('views', views(s.assist.view));
+    return;
+  }
+  paint('weapon-markers', weaponMarkers(s.frame));
+  const shields = v?.shields;
+  const charge = (shields?.faces?.length ? shields.faces : [shields?.level])
+    .map((n) => (n == null ? '' : Math.round(n * 100)))
+    .join('/');
+  if (charge !== s.charge) {
+    s.charge = charge;
+    if (paint('faces', faces(shields))) holo.refresh();
+  }
+  const read = (label, value, unit = '') =>
+    value == null
+      ? '<div></div>'
+      : `<div><span>${label}</span><strong>${esc(value)}<small>${unit}</small></strong></div>`;
+  const speed = i?.speed;
+  const [divisor, unit] =
+    Math.abs(speed) >= 1e6 ? [1e6, 'Mm/s'] : Math.abs(speed) >= 1e4 ? [1e3, 'km/s'] : [1, 'm/s'];
+  paint(
+    'readouts',
+    read('Velocity', Number.isFinite(speed) ? Math.round(speed / divisor) : null, unit) +
+      read(s.tracking ? 'Heading' : 'HDG · Manual', compass(heading), '°') +
+      read('Mode', v?.master_mode?.mode === 'NAVIGATION' ? 'NAV' : v?.master_mode?.mode) +
+      read('G-force', i?.g_meter?.current?.toFixed(1), 'G'),
+  );
+  paint(
+    'meters',
+    meter('Hull', health, 'hull') +
+      meter('Shield', v?.shields?.level, 'shields') +
+      meter('Hydrogen', i?.hydrogen_fuel, 'hydrogen') +
+      meter('Quantum', i?.quantum_fuel, 'quantum') +
+      meter('Boost', i?.boost?.reserves, 'boost'),
+  );
+  s.sides.forEach((side, index) => {
+    const id = index ? 'right' : 'left';
+    const canvas = $(id).querySelector('canvas');
+    if (paint(id, panel(s, side, index)) && (canvas || $(id).querySelector('canvas'))) holo.refresh();
+  });
+}
+function modalStatus() {
+  if ($('signals')) paint('signals', signals(withDemoPower(s), holo.id));
+  showLink(s);
+}
+function isolateDialog(open) {
+  for (const region of document.querySelectorAll('#deck > section')) region.inert = open;
+}
+function dismiss() {
+  isolateDialog(false);
+  $('modal').hidden = true;
+  $('modal').replaceChildren();
+}
+function examples() {
+  return `<div class="toolbar examples"><span>Demo</span>${[
+    ['ship', 'Cockpit'],
+    ['landing', 'Landing'],
+    ['pilot', 'On foot'],
+    ['eva', 'EVA'],
+    ['gunner', 'Gunner'],
+  ]
+    .map(
+      ([id, label]) =>
+        `<button data-example="${id}" class="${(s.demoMode || 'ship') === id ? 'selected' : ''}">${label}</button>`,
+    )
+    .join(
+      '',
+    )}${s.station === 'ship' ? '<button data-orbit>Orbit</button><button data-boost>Boost</button><button data-missile>Missile test</button>' : ''}</div>`;
+}
+function open(view, initial) {
+  let html = '',
+    caption;
+  if (view === 'signals') {
+    caption = 'Telemetry · Signals';
+    html = '<div class="scroll" id="signals"></div>';
+  } else if (view === 'model') {
+    caption = 'Ship model';
+    html = `<div class="search"><input placeholder="Filter ships" aria-label="Filter ships" id="filter" autocomplete="off">
+      <button data-model="" class="${!s.manual ? 'selected' : ''}">Automatic</button></div>
+      <div class="scroll library">${
+        s.models
+          .map(
+            (id) => `<button class="${s.manual === id ? 'selected' : ''}" data-model="${esc(id)}">
+      <span>${esc(maker(id))}</span>${esc(title(id))}</button>`,
+          )
+          .join('') || '<p>No GLB files found. Put SCmodels beside Odyssey and restart.</p>'
+      }</div><p class="folder">${s.models.length} models · ${esc(s.folder || 'Local preview')}</p>`;
+  } else if (view === 'performance' || view === 'shortcuts') {
+    caption =
+      view === 'performance' ? 'Performance' : 'QCK · ' + (s.station === 'gunner' ? 'Gunner' : 'Pilot');
+    html = '<div class="scroll" id="station-info"></div>';
+  } else if (view === 'guidance') {
+    caption = 'Guidance';
+    s.prefTab = initial || 'landing';
+    html = '<div id="guidance-panel"></div>';
+  } else if (view === 'audio') {
+    caption = 'Audio alerts';
+    html = audioPanel();
+  } else if (view === 'keys') {
+    caption = 'Key bindings';
+    html = '<div id="key-editor"></div>';
+  } else if (view === 'displays') {
+    caption = 'Enforce display';
+    html = `<div id="monitor-settings">${displaySettings(s.displays, s.windows)}</div>`;
+    if (s.windows) send('displays');
+  } else if (view === 'settings') {
+    caption = `Odyssey ${appInfo.version} · Settings`;
+    html = `<div class="toolbar"><button data-open="link">${icon('link')} Telemetry</button><button data-open="model">${icon('hull')} Ship model</button><button data-open="guidance">${icon('landing')} Guidance</button><button data-full>${icon('full')} Fullscreen</button></div>
+      <div class="toolbar"><button data-open="keys">${icon('keyboard')} Key bindings</button><button data-open="audio">${icon('sound')} Audio alerts</button><button data-open="displays">${icon(s.displays?.pinned ? 'lock' : 'display')} Enforce display</button></div>
+      <div class="palette-title"><h3>Manufacturer theme · ${s.theme ? 'Locked' : 'Automatic'} / ${makers[$('deck').dataset.theme] || 'Mono'}</h3><button data-theme-id="mono" aria-pressed="${s.theme === 'mono'}" class="${s.theme === 'mono' ? 'selected' : ''}">Monochrome</button></div><div class="brands">${['', ...themes].map((k) => `<button data-theme-id="${k}" class="${s.theme === k ? 'selected' : ''}" aria-pressed="${s.theme === k}">${k ? `<i data-swatch="${k}"></i>` : icon('reset', 23)}${makers[k] || 'Automatic'}</button>`).join('')}</div>
+      <div class="toolbar"><button data-track class="${s.tracking ? 'selected' : ''}">Follow heading · ${s.tracking ? 'On' : 'Off'}</button><button data-reset>${icon('reset')} Reset view</button>
+      ${native ? '<button data-exit>Exit Odyssey</button>' : ''}</div>
+      ${s.demo ? examples() : ''}`;
+  } else {
+    caption = 'Telemetry';
+    html = linkDialog(s, native, examples());
+  }
+  touch.cancel();
+  ping = null;
+  isolateDialog(true);
+  $('modal').hidden = false;
+  const back =
+    view === 'signals'
+      ? 'link'
+      : ['keys', 'audio', 'displays', 'guidance'].includes(view)
+        ? 'settings'
+        : null;
+  const nav = back
+    ? `<button data-open="${back}" aria-label="${back === 'link' ? 'Telemetry' : 'Settings'}">${icon('left')}</button>`
+    : '';
+  const brand = view === 'settings' ? `<img width="46" height="46" alt="" src="${esc(logo)}">` : '';
+  $('modal').innerHTML =
+    `<section class="dialog ${view}" role="dialog" aria-modal="true" aria-label="${caption}">
+    <header>${nav}${brand}<span>${caption}</span><button data-close aria-label="Close">${icon('close')}</button></header>${html}</section>`;
+  if (view === 'audio') bindAudio($('modal'), s.assist);
+  if (view === 'guidance') paint('guidance-panel', guidancePanel(s.assist, s.prefTab));
+  if (view === 'keys')
+    keyEditor(
+      $('key-editor'),
+      s,
+      (settings) => {
+        if (native) send('save_keys', { settings });
+        else {
+          try {
+            localStorage.setItem('odyssey.preview.keys', JSON.stringify(settings));
+            window.odyssey('keys', previewKeys());
+          } catch {
+            window.odyssey('key_error', 'Could not store browser preferences');
+          }
+        }
+      },
+      initial,
+    );
+  if ($('filter'))
+    $('filter').oninput = (e) => {
+      const value = slug(e.target.value);
+      for (const b of document.querySelectorAll('.library button'))
+        b.hidden = !slug(b.textContent).includes(value) && !slug(b.dataset.model).includes(value);
+    };
+  if ($('connection'))
+    $('connection').onsubmit = (e) => {
+      e.preventDefault();
+      const fields = e.target.elements;
+      s.port = Number(fields.port.value);
+      const passphrase = fields.passphrase.value.trim();
+      if (!passphrase && !(s.remember && s.profile?.saved && s.port === s.profile.port))
+        return notice('Enter the Game Telemetry Passphrase');
+      stopFlight();
+      approach.reset();
+      combatUI.clear();
+      holo.stopPreview();
+      s.vehicleKey = null;
+      resetAudio();
+      Object.assign(s, {
+        demo: false,
+        session: 0,
+        manual: '',
+        connected: false,
+        frame: {},
+        status: 'connecting',
+        message: 'Connecting',
+        enabled: false,
+        api: [],
+        lastResult: 0,
+      });
+      send('connect', { port: s.port, passphrase, remember: !!s.remember });
+      $('modal').querySelector('.examples')?.remove();
+      fields.passphrase.value = '';
+      update();
+    };
+  update();
+}
+
+function canSend() {
+  return (
+    s.connected &&
+    s.canSend !== false &&
+    s.station !== 'standby' &&
+    s.frame.game?.state === 'IN_GAME' &&
+    !s.frame.game.menu_open
+  );
+}
+function trigger(id, keyboard, hold_ms) {
+  if (s.demo) return notice('Demo · Game inputs disabled');
+  if (!s.connected) return open('link');
+  if (!canSend())
+    return notice(s.frame.game?.menu_open ? 'Close the game menu first' : 'Waiting for an active session');
+  if (keyboard == null) {
+    keyboard = s.keys.includes(id);
+    if (!keyboard) id = actions[id] || id;
+  }
+  if (keyboard ? !s.keys.includes(id) : !s.api.some((a) => a.name === id))
+    return notice('Action unavailable');
+  if (!keyboard && !s.enabled) return open('link');
+  send('trigger', { name: id, keyboard, session: s.session, hold_ms });
+}
+// A charged radar ping is one SDK call on release. Never hold a Windows key.
+let ping;
+// Pair the native no-activate responses with non-focusing cockpit buttons.
+// Cancel just the browser's focus default, leaving taps and touch scrolling intact.
+document.addEventListener('mousedown', (e) => {
+  if (
+    s.windows &&
+    s.keyConfig.restore_focus &&
+    e.target.closest('.mfd button, .zone button, #survival, #core button, #gl, #away button, #pilot')
+  ) {
+    e.preventDefault();
+  }
+});
+// Unlike clipping the desktop, this leaves Windows touch and pen routing alone.
+let lastGuard = -Infinity;
+function guardMouse(e) {
+  if (
+    !e.isTrusted ||
+    e.pointerType !== 'mouse' ||
+    e.sourceCapabilities?.firesTouchEvents ||
+    !s.windows ||
+    !canSend() ||
+    !s.displays?.pinned ||
+    !s.displays.mouse ||
+    s.displays.bypassed ||
+    s.displays.parked ||
+    !['ship', 'gunner'].includes(s.station) ||
+    performance.now() - lastGuard < 30
+  )
+    return;
+  lastGuard = performance.now();
+  send('guard_mouse');
+}
+for (const type of ['pointerenter', 'pointermove'])
+  document.addEventListener(type, guardMouse, { capture: true, passive: true });
+document.addEventListener('pointerdown', (e) => {
+  const target = e.target.closest('[data-quick="ping"]');
+  if (target)
+    ping = {
+      target,
+      id: e.pointerId,
+      start: performance.now(),
+      session: s.session,
+    };
+});
+document.addEventListener('pointerup', (e) => {
+  if (ping?.id === e.pointerId) ping.ms = Math.round(performance.now() - ping.start);
+});
+document.addEventListener('pointercancel', (e) => {
+  if (ping?.id === e.pointerId) ping = null;
+});
+document.addEventListener('click', (e) => {
+  if (e.target === $('modal')) return dismiss();
+  const b = e.target.closest('button');
+  if (!b || b.closest('[inert]') || b.disabled || (b.type === 'submit' && b.form)) return;
+  const d = b.dataset,
+    container = b.closest('.mfd'),
+    side = s.sides[container?.id === 'left' ? 0 : 1];
+  if (b.closest('#key-editor,.alert-row')) return;
+  if ('guard' in d) return send('display_mouse', { enabled: !s.displays.mouse });
+  if ('pin' in d) return send('pin_display', { id: d.pin });
+  if ('rescan' in d) return send('displays');
+  if (d.open) return open(d.open);
+  if ('pilotAlert' in d) return open('guidance', 'survival');
+  if (d.say) {
+    armAudio();
+    return announce(
+      {
+        altitude: '500',
+        terrain: 'pullup',
+        systems: 'boost',
+        survival: 'oxygen',
+      }[d.say],
+      s.assist,
+      true,
+    );
+  }
+  if (d.prefsTab || d.classId || d.pref || d.adjustPref) {
+    if (d.prefsTab) s.prefTab = d.prefsTab;
+    s.assist = adjustPref(s.assist, d);
+    paint('guidance-panel', guidancePanel(s.assist, s.prefTab));
+    save();
+    return update();
+  }
+  if ('land' in d) {
+    if (s.flying) {
+      stopFlight();
+      // Do not leave a frozen high sink rate behind the dismissed demo.
+      s.frame = preview('ship');
+      s.demoMode = 'ship';
+      approach.reset();
+      resetAudio();
+    } else approach.toggle();
+  }
+  if (d.viewId) s.assist.view = d.viewId;
+  if ('boost' in d && s.demo) {
+    const boost = s.frame.vehicle?.state?.flight?.instruments?.boost;
+    if (!boost || s.landing) return notice('Exit LAND to preview boost');
+    boost.engaged = true;
+    clearTimeout(boostTimer);
+    boostTimer = setTimeout(() => {
+      boost.engaged = false;
+      update();
+    }, 3000);
+    dismiss();
+  }
+  if ('remember' in d) {
+    s.remember = !s.remember;
+    return showLink(s);
+  }
+  if ('forget' in d) {
+    s.remember = false;
+    return send('forget');
+  }
+  if (s.demo && s.landing && 'orbit' in d) return notice('Exit LAND to preview an orbit');
+  if (s.demo && 'orbit' in d) {
+    dismiss();
+    if (!holo.previewOrbit()) notice('Load a model and enable motion to preview');
+    return;
+  }
+  if (s.demo && 'missile' in d) {
+    dismiss();
+    combatUI.preview(s.frame);
+    resetAudio();
+    processAudio({ annunciators: { misl: 'MAJOR_ON' } }, 'demo-missile', s.assist);
+    return;
+  }
+  if (d.bank || d.page || d.tab || d.step || 'menu' in d) {
+    touch.cancel();
+    ping = null;
+  }
+  if (d.bank) side.bank = d.bank;
+  if (d.quick) {
+    const held = d.quick === 'ping' && ping?.target === b && ping.session === s.session ? ping.ms : 0;
+    ping = null;
+    if (s.demo && s.landing && ['gear', 'lights', 'vtol'].includes(d.quick)) {
+      demoToggle(s.frame, d.quick);
+      return update();
+    }
+    if (s.demo && s.station === 'ship' && ['noise', 'countermeasures'].includes(d.quick))
+      return combatUI.deploy(d.quick === 'noise' ? 'NOISE' : 'DECOY', 1, true);
+    if (s.demo) return notice('Demo · Game inputs disabled');
+    if (!s.connected) return open('link');
+    if (!canSend())
+      return notice(s.frame.game?.menu_open ? 'Close the game menu first' : 'Waiting for an active session');
+    if (held >= 200) {
+      if (!s.api.some((a) => a.name === actions.ping && a.holdable))
+        return notice('Charged ping unavailable in this session');
+      return trigger(actions.ping, false, Math.min(held, 10000));
+    }
+    if (!s.available(d.quick)) return open('keys', d.quick);
+    return trigger(d.quick);
+  }
+  if ('close' in d) return dismiss();
+  if ('exit' in d) return send('exit');
+  if ('full' in d) {
+    if (s.displays?.pinned && !s.displays.bypassed) return open('displays');
+    if (native) send('fullscreen');
+    else if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen();
+    return dismiss();
+  }
+  if ('enable' in d) return send('enable', { enabled: !s.enabled, session: s.session });
+  if ('demo' in d || (s.demo && d.example)) {
+    stopFlight();
+    approach.reset();
+    send('demo');
+    combatUI.clear();
+    holo.stopPreview();
+    s.vehicleKey = null;
+    resetAudio();
+    s.session = 0;
+    Object.assign(s, {
+      demo: true,
+      connected: false,
+      status: 'demo',
+      demoMode: d.example || 'ship',
+      frame: preview(d.example === 'landing' ? 'ship' : d.example || 'ship'),
+      manual: '',
+      enabled: false,
+      api: [],
+    });
+    dismiss();
+  }
+  if (s.demo && d.example === 'landing') flyDemo('fast' in d);
+  if ('model' in d) {
+    s.manual = d.model;
+    dismiss();
+  }
+  if ('themeId' in d) {
+    s.theme = d.themeId;
+    dismiss();
+  }
+  if ('reset' in d) {
+    holo.reset();
+    pilot.reset();
+    dismiss();
+  }
+  if ('track' in d) {
+    s.tracking = !s.tracking;
+    holo.reset();
+    dismiss();
+  }
+  if ('menu' in d) side.menu = !side.menu;
+  if (d.page || d.step) {
+    side.page = d.page || pages[(pages.indexOf(side.page) + Number(d.step) + pages.length) % pages.length];
+    side.menu = false;
+  }
+  if (d.tab) side.tab = d.tab;
+  if (d.page || d.step || d.tab)
+    container.querySelectorAll('.scroll').forEach((el) => (el.scrollTop = el.scrollLeft = 0));
+  if (d.toggle) {
+    if (!s.demo) return trigger(d.toggle);
+    demoToggle(s.frame, d.toggle);
+  }
+  if (d.action) return trigger(d.action);
+  if (d.api || d.key) return trigger(d.api || d.key, !!d.key);
+  if (s.demo) {
+    if (d.hail) s.frame.call = s.frame.call === Number(d.hail) ? null : Number(d.hail);
+    const p = s.frame.pips;
+    if (d.pip || d.power) {
+      const [i, j] = d.pip ? d.pip.split(',').map(Number) : [Number(d.power), p[d.power] ? 0 : 1];
+      const wanted = j === p[i] ? j - 1 : j;
+      if (p.reduce((a, b) => a + b) - p[i] + wanted > s.frame.capacity) return notice('No spare power');
+      p[i] = wanted;
+    }
+    if (d.group) {
+      const [i, j] = d.group.split(',').map(Number);
+      const groups = s.frame.weapons.weapons[i].groups;
+      groups[j] = !groups[j];
+    }
+  }
+  save();
+  update();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') dismiss();
+  if (e.key === 'F11') {
+    e.preventDefault();
+    send('fullscreen');
+  }
+});
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+window.odyssey = (event, data) => {
+  if (event === 'native_touch') return touch.contact(data);
+  if (event === 'touch_protection') {
+    if (!data) touch.cancel();
+    s.protected = !!data;
+    update();
+    return;
+  }
+  if (event === 'displays') {
+    s.displays = data;
+    if ($('monitor-settings')) paint('monitor-settings', displaySettings(data, s.windows));
+    return;
+  }
+  if (event === 'profile') {
+    s.profile = data;
+    if (data.saved) s.port = data.port;
+    if (data.error) notice(data.error);
+    showLink(s);
+    return;
+  }
+  if (event === 'init') {
+    Object.assign(s, data);
+    s.keys = s.keyConfig.keys;
+    if (data.profile) restore(data.profile);
+    if (data.autoConnect)
+      Object.assign(s, {
+        demo: false,
+        status: 'connecting',
+        message: 'Connecting',
+        frame: {},
+        manual: '',
+        connected: false,
+        enabled: false,
+      });
+    if (data.profile?.error) notice(data.profile.error);
+    if (native) armAudio();
+    if (s.focusAvailable === false) notice('Touch focus protection unavailable');
+    else if (s.configError) notice('Check key bindings in Settings');
+  }
+  if (event === 'keys') {
+    s.keyConfig = data;
+    s.keys = data.keys;
+    s.configError = null;
+    if ($('key-editor')) dismiss();
+    notice('Key bindings saved');
+  }
+  if (event === 'key_error') {
+    if (!$('key-editor')) return notice(data);
+    $('key-status').textContent = data;
+    $('key-editor').querySelector('[data-save]').disabled = false;
+    return;
+  }
+  if (event === 'notice') notice(data);
+  if (event === 'enabled') {
+    s.enabled = data;
+    notice(data ? 'SDK actions enabled' : 'SDK actions disabled');
+  }
+  if (event === 'packet' && !s.demo) {
+    const connected = data.status === 'connected';
+    const session = connected ? data.session : 0;
+    const changed = s.session !== session;
+    let frame = (connected && data.frame) || {};
+    if (['FRONT_END', 'LOADING'].includes(frame.game?.state))
+      frame = { game: frame.game, header: frame.header };
+    if (changed || frame.game?.menu_open !== s.frame.game?.menu_open) {
+      touch.cancel();
+      ping = null;
+    }
+    if (!connected || changed) {
+      s.enabled = false;
+      ping = null;
+    }
+    Object.assign(s, {
+      connected,
+      enabled: connected && (data.enabled ?? s.enabled),
+      canArm: data.canArm,
+      canSend: data.canSend,
+      sdkStatus: data.sdkStatus,
+      session,
+      frame,
+      api: connected ? (data.actions ?? (changed ? [] : s.api)) : [],
+      status: data.status,
+      message: data.message,
+    });
+    const v = frame.vehicle?.state;
+    const key = v ? [session, v.class_name || v.name].join('|') : '';
+    if (s.vehicleKey && key !== s.vehicleKey) s.manual = '';
+    const heading = v?.flight?.instruments?.heading;
+    if (s.vehicleKey !== key || heading !== s.lastBearing) s.bearingAt = performance.now();
+    s.vehicleKey = key;
+    s.lastBearing = heading;
+
+    if (data.result && s.lastResult !== data.result.id) {
+      s.lastResult = data.result.id;
+      notice(data.result.message || (data.result.ok ? 'Action received' : 'Action rejected'));
+    }
+  }
+  update();
+  if (event === 'packet' && !s.demo) combatUI.read(s);
+};
+installGlass();
+send('ready');
+fetch('/models.json')
+  .then((r) => r.json())
+  .then((models) => {
+    s.models = models.filter((x) => x !== 'pilot');
+    s.customPilot = models.includes('pilot');
+  })
+  .catch(() => notice('Model index unavailable'))
+  .finally(() => {
+    s.indexed = true;
+    update();
+  });

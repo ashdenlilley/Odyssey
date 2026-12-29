@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="1024" height="1024" role="img" aria-label="Odyssey">
+  <defs>
+    <linearGradient id="night" x2=".34" y2="1">
+      <stop stop-color="#183561"/>
+      <stop offset="1" stop-color="#030b1e"/>
+    </linearGradient>
+    <linearGradient id="ice" x1=".75" y1="0" x2=".16" y2=".96">
+      <stop stop-color="#f0faff"/>
+      <stop offset="1" stop-color="#609eff"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#night)"/>
+  <path fill="url(#ice)" d="M51 33a20 20 0 1 1-20-20v7.5A12.5 12.5 0 1 0 43.5 33Z"/>
+  <path fill="#ecfcff" d="M46 7Q47.7 16.3 57 18 47.7 19.7 46 29 44.3 19.7 35 18 44.3 16.3 46 7Z"/>
+</svg>

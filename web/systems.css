@@ -1,0 +1,299 @@
+/* System status follows the selected manufacturer. Condition colours are
+   reserved for telemetry, with shapes and labels for non-colour cues. */
+.network-bars {
+  color: var(--signal, var(--ice));
+}
+#server-badge .network-badge {
+  width: 60px;
+  height: 60px;
+  border-radius: var(--radius);
+}
+.network-badge .network-bars {
+  filter: drop-shadow(0 0 6px color-mix(in srgb, currentColor 38%, transparent));
+}
+:is(.network-badge, .perf-link, .perf-chart)[data-level='0'],
+:is(.gun-state, .weapon-mark)[data-state='ready'] {
+  --signal: #76edd1;
+}
+:is(.network-badge, .perf-link, .perf-chart)[data-level='1'],
+:is(.gun-state, .weapon-mark)[data-state='blocked'] {
+  --signal: #ffca72;
+}
+:is(.network-badge, .perf-link, .perf-chart)[data-level='2'] {
+  --signal: #ff877c;
+}
+:is(.gun-state, .weapon-mark)[data-state='off'] {
+  --signal: #abb3c4;
+}
+
+#weapon-markers {
+  position: absolute;
+  inset: 0;
+  user-select: none;
+  pointer-events: none;
+}
+#weapon-markers:empty,
+#gl:not([data-loaded]) ~ #weapon-markers,
+#gl[data-loaded=''] ~ #weapon-markers {
+  display: none;
+}
+.weapon-mark {
+  position: absolute;
+  top: 5px;
+  left: 125px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 159px;
+  height: 28px;
+  gap: 7px;
+  padding: 0 9px;
+  border-radius: 14px;
+  border: 1px solid var(--dull);
+  color: var(--white);
+  font: 650 17px var(--number);
+  background: linear-gradient(115deg, var(--dim), transparent), #030912b8;
+}
+.weapon-mark:nth-child(even) {
+  left: auto;
+  right: 125px;
+}
+.weapon-mark:nth-child(n + 3) {
+  top: auto;
+  bottom: 5px;
+}
+.weapon-mark span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.weapon-mark b,
+.weapon-mark svg {
+  flex: none;
+  color: var(--signal);
+}
+
+.weapon-heading,
+.weapon-row,
+.gun-state,
+.gun-groups {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+.weapon-heading {
+  min-height: 64px;
+  padding: 0 14px;
+  color: var(--ice);
+  border-bottom: 1px solid var(--edge);
+}
+.weapon-heading strong {
+  font-size: 25px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.weapon-heading span {
+  margin-left: auto;
+  flex: none;
+  font: 700 24px var(--number);
+  color: var(--white);
+}
+.weapon-row {
+  min-height: 104px;
+  padding: 14px 12px;
+  border-bottom: 1px solid var(--dull);
+  background: linear-gradient(90deg, var(--dim), transparent 72%);
+}
+.gun-index {
+  font: 550 20px var(--number);
+  color: var(--ice);
+}
+.gun-name {
+  flex: 1;
+  display: grid;
+  gap: 7px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.gun-name strong {
+  font-size: 25px;
+}
+.gun-name small {
+  color: var(--ice);
+  font: 600 18px var(--display);
+}
+.gun-groups {
+  gap: 7px;
+}
+.gun-groups button {
+  height: 56px;
+  width: 56px;
+  border-radius: var(--radius);
+  border: 1px solid var(--edge);
+  background: var(--dim);
+  color: var(--ice);
+  font: 680 22px var(--number);
+}
+.gun-groups button.checked {
+  background: var(--ice);
+  border-color: var(--white);
+  color: #051529;
+  box-shadow: var(--glow);
+  text-shadow: none;
+}
+.gun-state {
+  color: var(--signal);
+  border: 1px solid color-mix(in srgb, currentColor 39%, transparent);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  height: 46px;
+  min-width: 149px;
+  justify-content: center;
+  border-radius: var(--radius);
+  gap: 7px;
+  padding: 0 10px;
+  font: 650 20px var(--number);
+  flex: none;
+}
+.mounts .gun-state {
+  font-size: 18px;
+  min-width: 141px;
+}
+.mounts strong {
+  min-width: 0;
+}
+
+.performance-screen {
+  flex: 1;
+  padding-right: 8px;
+  touch-action: pan-y;
+}
+.performance-screen .stats {
+  overflow: visible;
+  margin-top: 10px;
+}
+.performance-trends {
+  display: grid;
+  gap: 12px;
+}
+.performance-screen .performance-trends:has(.perf-chart:nth-child(3)) {
+  min-height: 473px;
+}
+.perf-heading,
+.perf-heading > span,
+.perf-chart > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.perf-heading {
+  min-height: 60px;
+  padding: 0 15px;
+  letter-spacing: 0.04em;
+  color: var(--ice);
+  font-size: 21px;
+}
+button.perf-heading {
+  border-radius: var(--radius);
+  border: 1px solid var(--glass-stroke);
+  background: linear-gradient(145deg, var(--dim), transparent 70%);
+  box-shadow: var(--bevel);
+}
+.perf-heading > span {
+  gap: 12px;
+}
+.perf-link {
+  font-weight: 700;
+  color: var(--signal, var(--ice));
+}
+.perf-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(284px, 1fr));
+  gap: 12px;
+}
+.perf-chart {
+  border-radius: var(--radius);
+  border: 1px solid var(--dull);
+  box-shadow: var(--bevel);
+  background: linear-gradient(145deg, var(--dim), transparent 80%);
+  min-height: 178px;
+  display: grid;
+  grid-template-rows: 35px 1fr 19px;
+  gap: 9px;
+  padding: 15px 17px;
+  color: var(--ice);
+  font-size: 19px;
+  min-width: 0;
+}
+.perf-chart strong {
+  font: 700 30px var(--number);
+  color: var(--white);
+  white-space: nowrap;
+}
+.perf-chart small {
+  font-size: 18px;
+  color: var(--ice);
+}
+.perf-scale {
+  font: 560 16px var(--number);
+}
+.perf-chart svg {
+  width: 100%;
+  height: 100%;
+  min-height: 48px;
+  color: var(--signal, var(--ice));
+}
+.perf-chart path {
+  fill: none;
+  stroke: currentColor;
+  vector-effect: non-scaling-stroke;
+}
+.perf-grid {
+  stroke-width: 1px;
+  color: var(--dull);
+}
+.perf-line {
+  stroke-width: 3px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.perf-guide {
+  font: 510 19px/1.35 Exo;
+  text-transform: none;
+  letter-spacing: 0.01em;
+  padding-inline: 8px;
+}
+#station-info .performance-trends {
+  gap: 10px;
+}
+#station-info .perf-heading {
+  min-height: 36px;
+  padding-inline: 5px;
+}
+#station-info .perf-chart {
+  font-size: 18px;
+  padding: 13px;
+  min-height: 158px;
+}
+#station-info .perf-chart strong {
+  font-size: 26px;
+}
+
+.perf-key {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 4px;
+  gap: 12px;
+  color: var(--ice);
+  font: 560 19px Exo;
+  text-transform: none;
+}
+.perf-key span:nth-child(2) {
+  color: #ffca72;
+}
+.perf-key span:last-child {
+  color: #ff877c;
+}
+.network-badge[data-level='none'] .network-bars {
+  opacity: 0.55;
+}
