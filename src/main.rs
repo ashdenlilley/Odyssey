@@ -213,6 +213,12 @@ enum Command {
         enabled: bool,
     },
     #[cfg(windows)]
+    DisplayHideArrow {
+        enabled: bool,
+    },
+    #[cfg(windows)]
+    ReleaseCursor,
+    #[cfg(windows)]
     #[serde(skip)]
     NativeTouch(touch::Input),
     #[cfg(windows)]
@@ -226,6 +232,10 @@ fn emit(view: &WebView, event: &str, data: Value) {
 }
 
 fn main() -> std::process::ExitCode {
+    #[cfg(windows)]
+    if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--cursor-guard")) {
+        return cursor::guard_main();
+    }
     if let Err(error) = launch() {
         eprintln!("Odyssey could not start: {error}");
         // Release builds on Windows have no attached console.
@@ -498,17 +508,32 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 #[cfg(windows)]
                 Command::DisplayMouse { enabled } => {
-                    if let Err(err) = displays.set_pointer(Some(enabled), None) {
+                    if let Err(err) = displays.set_pointer(Some(enabled), None, None) {
                         emit(&web, "notice", json!(err));
                     }
                     emit(&web, "displays", displays.state());
                 }
                 #[cfg(windows)]
                 Command::DisplayCursor { enabled } => {
-                    if let Err(err) = displays.set_pointer(None, Some(enabled)) {
+                    if let Err(err) = displays.set_pointer(None, Some(enabled), None) {
                         emit(&web, "notice", json!(err));
                     }
                     emit(&web, "displays", displays.state());
+                }
+                #[cfg(windows)]
+                Command::DisplayHideArrow { enabled } => {
+                    if let Err(err) = displays.set_pointer(None, None, Some(enabled)) {
+                        emit(&web, "notice", json!(err));
+                    }
+                    emit(&web, "displays", displays.state());
+                }
+                #[cfg(windows)]
+                Command::ReleaseCursor => {
+                    if displays.hide_arrow()
+                        && let Some(layer) = &mut touch
+                    {
+                        layer.release_cursor(&web);
+                    }
                 }
                 #[cfg(windows)]
                 Command::NativeTouch(input) => {
@@ -579,6 +604,12 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                 } => {
                     let result = match &link {
                         Some(l) if l.active_session() == Some(session) => {
+                            #[cfg(windows)]
+                            if cursor::menu_command(&name)
+                                && let Some(layer) = &mut touch
+                            {
+                                layer.menu_opening();
+                            }
                             if keyboard {
                                 controls.trigger(&name)
                             } else if let Some(ms) = hold_ms {
@@ -636,8 +667,11 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                 layer.wait(
                     &web,
                     controls.keep_game_focused(),
-                    displays.cursor_recovery()
-                        && link.as_ref().is_some_and(|l| l.active_session().is_some()),
+                    cursor::Mode::select(
+                        displays.cursor_recovery(),
+                        displays.hide_arrow(),
+                        link.as_ref().and_then(telemetry::Link::active_session),
+                    ),
                     flow,
                 );
             }

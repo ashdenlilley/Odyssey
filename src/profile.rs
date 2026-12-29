@@ -97,8 +97,18 @@ impl Cockpit {
 struct Audio {
     volume: u8,
     hull: u8,
-    gforce: u8,
+    // Read and validate older settings without exposing the retired alert
+    // to the UI or writing it back on the next save.
+    #[serde(default, rename = "gforce", skip_serializing)]
+    legacy_load_limit: Option<u8>,
+    #[serde(deserialize_with = "active_mutes")]
     muted: Vec<String>,
+}
+
+fn active_mutes<'de, D: serde::Deserializer<'de>>(source: D) -> Result<Vec<String>, D::Error> {
+    let mut muted = Vec::<String>::deserialize(source)?;
+    muted.retain(|id| id != "gforce");
+    Ok(muted)
 }
 
 // Keep persisted choices and bounds in sync with web/guidance.js. Older
@@ -234,7 +244,10 @@ impl Settings {
             && self.pages.iter().all(label)
             && self.audio.volume <= 100
             && (5..=90).contains(&self.audio.hull)
-            && (2..=20).contains(&self.audio.gforce)
+            && self
+                .audio
+                .legacy_load_limit
+                .is_none_or(|n| (2..=20).contains(&n))
             && self.audio.muted.len() <= 32
             && self.audio.muted.iter().all(label)
             && self.assist.as_ref().is_none_or(Assist::valid)
@@ -558,8 +571,28 @@ mod tests {
     fn settings() -> Value {
         json!({
             "theme": "mono", "tracking": false, "pages": ["QCK", "Power Management"],
-            "audio": {"volume": 55, "hull": 30, "gforce": 7, "muted": ["missile"]}
+            "audio": {"volume": 55, "hull": 30, "muted": ["missile"]}
         })
+    }
+
+    #[test]
+    fn retired_load_alert_migrates_without_losing_other_preferences() {
+        let dir = folder("legacy-audio");
+        let path = dir.join("settings.json");
+        let mut old = settings();
+        old["audio"]["gforce"] = json!(7);
+        old["audio"]["muted"] = json!(["gforce", "missile"]);
+        let data = json!({"port": 3042, "settings": old, "remember": false});
+        fs::write(&path, data.to_string()).unwrap();
+        let mut user = Profile::load(&dir);
+        assert_eq!(user.snapshot()["settings"], settings());
+        assert_eq!(user.port(), 3042);
+        user.save(settings()).unwrap();
+        let saved: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(saved["settings"], settings());
+        assert_eq!(saved["remember"], false);
+        assert_eq!(Profile::load(&dir).snapshot()["settings"], settings());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     fn assist() -> Value {

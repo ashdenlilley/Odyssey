@@ -59,7 +59,7 @@ try {
     saved: true,
     port: 3042,
     settings: {
-      audio: { volume: 40, muted: ['hull'], gforce: 6, hull: 25 },
+      audio: { volume: 40, muted: ['gforce', 'hull'], gforce: 6, hull: 25 },
       tracking: true,
       theme: '',
       pages: ['Power Management', 'QCK'],
@@ -75,7 +75,7 @@ try {
   await emit('init', { windows: true, keyConfig, profile, autoConnect: true });
   assert.equal(await theme(), 'mono');
   assert.equal(await text('#link'), 'LINK');
-  assert.equal((await last('save_settings')).settings.audio.volume, 40);
+  assert.deepEqual((await last('save_settings')).settings.audio, { volume: 40, muted: ['hull'], hull: 25 });
   const actions = [{ name: 'v_power_toggle_weapons', category: 'Vehicle' }];
   const packet = (frame, extra = {}) =>
     emit('packet', {

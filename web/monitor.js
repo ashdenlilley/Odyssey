@@ -14,7 +14,6 @@ export const labels = {
   qfuel: 'Low Q fuel',
   shield: 'Shield break',
   hull: 'Low hull',
-  gforce: 'High G',
   entry: 'Atmosphere entry',
   interrupted: 'Early exit · est.',
   qtready: 'Drive spooled',
@@ -39,7 +38,6 @@ export const rank = {
   hull: 6,
   health: 6,
   shaker: 5,
-  gforce: 5,
   touchdown: 5,
 };
 const alarm = (n) => /^(MAJOR|MINOR)_(FLASHING|ON)$/.test(n);
@@ -99,7 +97,6 @@ export class Watch {
     if (missileActive(s.frame.vehicle?.state)) active.push('missile');
     if (i?.boost?.critical === true || i?.boost?.reserves === 0) active.push('boost');
     if (Number.isFinite(v?.health) && v.health * 100 <= s.audioSettings.hull) active.push('hull');
-    if (Math.abs(i?.g_meter?.current) >= s.audioSettings.gforce) active.push('gforce');
     active.sort((a, b) => (rank[b] || 3) - (rank[a] || 3));
     for (const id of new Set([...active, ...events, ...announce])) {
       if (labels[id] && !this.active.includes(id)) {

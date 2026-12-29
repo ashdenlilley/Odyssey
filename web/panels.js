@@ -3,9 +3,12 @@ import { power, powerState, withDemoPower } from './power.js';
 export { withDemoPower };
 import { compass, fuelPercent, universeClock, intensity } from './instruments.js';
 import { charges } from './combat.js';
-import { quick } from './quick.js';
+import { quick, commands, liveState } from './quick.js';
 import { esc, icon, meter, faces, pct, damage } from './graphics.js';
-import { words } from './data.js';
+import { actions, words } from './data.js';
+
+const accessIds = ['doors', 'lock', 'ports'];
+const accessActions = new Map(accessIds.map((id) => [actions[id], id]));
 export const pages = [
   'Power Management',
   'Self Status',
@@ -34,8 +37,7 @@ const config = {
     ['gear', 'Landing gear'],
     ['vtol', 'VTOL'],
     ['lights', 'Exterior lights'],
-    ['doors', 'Open doors'],
-    ['lock', 'Door locks'],
+    ...accessIds.map((id) => [id, commands[id][0]]),
   ],
   HUD: [
     ['advanced_hud_enabled_scm', 'Advanced HUD · SCM'],
@@ -140,6 +142,15 @@ function settings(s, side) {
           detail = '',
           readOnly = false;
         if (tab === 'Vehicle') {
+          // Missing readings must never look like a closed door or a locked port.
+          if (
+            accessIds.includes(id) &&
+            !['OPENED', 'CLOSED', 'LOCKED', 'UNLOCKED'].includes(liveState(s, id))
+          ) {
+            return s.demo || s.available(id)
+              ? `<button class="switch-row" data-toggle="${id}">${icon('arrow', 21)}<span>${name}</span><small class="toggle-action">Toggle</small></button>`
+              : '';
+          }
           const [key, on] = switches[id];
           const value = property(v, key);
           if (value === 'UNSPECIFIED') return '';
@@ -441,9 +452,25 @@ function content(s, side) {
       return quick(s, side);
     case 'Controls': {
       if (s.demo) return empty('Demo · Inputs isolated');
-      const buttons = [...s.keys.map((key) => [key, 'Key']), ...s.api.map((a) => [a.name, a.category])];
+      // Collapse the keyboard and SDK routes for each access toggle. As on
+      // QCK, a configured keyboard binding takes priority.
+      const buttons = s.keys.map((key) => [key, 'Key', key]);
+      const shown = new Set(s.keys);
+      for (const { name, category } of s.api) {
+        const id = accessActions.get(name);
+        if (id && shown.has(id)) continue;
+        if (id) shown.add(id);
+        buttons.push([name, category, id]);
+      }
       return buttons.length
-        ? `<div class="scroll stats">${buttons.map(([name, label], i) => `<button class="stat" ${i < s.keys.length ? 'data-key' : 'data-api'}="${esc(name)}"><span>${esc(words(label))}</span><strong>${esc(words(name))}</strong></button>`).join('')}</div>`
+        ? `<div class="scroll stats">${buttons
+            .map(([name, label, id], i) => {
+              const access = accessIds.includes(id);
+              const state = access && liveState(s, id);
+              const status = state && state !== 'UNSPECIFIED' ? ' · ' + words(state) : '';
+              return `<button class="stat" ${i < s.keys.length ? 'data-key' : 'data-api'}="${esc(name)}"><span>${esc(words(label))}</span><strong>${esc(access ? commands[id][0] + status : words(name))}</strong></button>`;
+            })
+            .join('')}</div>`
         : empty('No controls reported');
     }
   }

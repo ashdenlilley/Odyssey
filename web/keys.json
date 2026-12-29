@@ -15,10 +15,5 @@
   "engines": "I",
   "weapons": "P",
   "shields": "O",
-  "open_doors": "",
-  "close_doors": "",
-  "lock_doors": "",
-  "unlock_doors": "",
-  "open_ports": "",
-  "close_ports": ""
+  "master_mode": ""
 }

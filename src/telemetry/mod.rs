@@ -435,6 +435,10 @@ async fn read_frames(output: &Publisher, mut game: sdk::Receivers) {
                 let rendered = frame::to_json(frame, &game.contract.borrow());
                 let actions = (!live).then(|| Value::Array(game.actions.borrow().iter()
                     .flat_map(|list| list.iter())
+                    .filter(|a| !matches!(a.action_name.as_str(),
+                       "v_open_all_doors" | "v_close_all_doors" | "v_lock_all_doors" |
+                       "v_unlock_all_doors" | "v_lock_all_ports" | "v_unlock_all_ports" |
+                       "v_open_all_ports" | "v_close_all_ports"))
                     .map(|a| json!({"name": a.action_name, "category": a.category, "holdable": a.holdable}))
                     .collect()));
                 output.update(|view| {

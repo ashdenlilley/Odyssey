@@ -11,11 +11,23 @@ On a fresh Windows install keyboard shortcuts and focus protection are **on**. W
 3. Tap **Save changes**. Odyssey validates the profile and applies it immediately. Clearing a binding removes the keyboard shortcut. To return to the built-in QCK bindings, tap **Restore defaults**, then save.
 4. After returning focus to the game, test a low-risk action such as the headlights while parked. A Windows delivery confirmation cannot tell you whether the game accepted the input.
 
-Some commands, including opening all doors, have no default key. Assign the same unused chord in both Star Citizen and Odyssey, or use the advertised telemetry action when available. Configuring Odyssey leaves your game settings untouched.
+Some commands, including the door toggle, have no default key. Assign the same unused chord in both Star Citizen and Odyssey, or use the advertised telemetry action when available. Configuring Odyssey leaves your game settings untouched.
 
 Each keyboard tap sends one press and release. There are no keyboard macros, repeat loops, charged holds or telemetry-triggered inputs. For a charged radar ping, enable [direct telemetry actions](telemetry.md), touch and hold **Ping**, then release to send the duration. This requires a game session that advertises held ping. A short keyboard tap alone may not charge a ping.
 
 To run read-only, turn off **Keyboard shortcuts** and leave telemetry actions disabled.
+
+### Doors, locks and ports
+
+Use **QCK → Flight**. Tap **All doors** to open or close them, **Door locks** to lock or unlock them and **Item ports** to change the port locks. Only the [two door states](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/sc-game-telemetry-v1/messages/vehicledoorstate/) have live readings. The buttons wait for telemetry to update their badges. Configuration shows an action without a switch position when the reading is unavailable. The Controls page combines the two command routes for each of these toggles, giving an assigned key priority.
+
+Existing one-way bindings stay in the old profile for compatibility. They cannot trigger a toggle. Existing pinned shortcuts migrate to the matching toggles. If two pins collapse to one, the vacant position gets an unused default shortcut.
+
+### Master mode
+
+Tap **Master mode** in the lower left of the centre projection, beside the LAND or quantum footer, or in the gunner toolbar. The label follows the reported mode and shows **Switching** while spooling. **Cycle** means the mode reading is absent. The game determines which seats can change mode.
+
+Use **Enable SDK actions** when Star Citizen advertises `v_master_mode_cycle`. For keyboard control, bind **Cycle Master Mode (Short Press)** in the game to an unused shortcut, then assign it in **Settings → Key bindings → Master mode**. The game's [long-press B action](https://github.com/bshehram/starcitizen-moza-hotas/blob/e29c5346b8500a8cc08421b62150f304f44092c8/reference/SC_KEYBINDS_DATABASE_v5.0.md#L290-L291) is separate. Odyssey sends one tap.
 
 ## Cockpit preferences
 
@@ -23,7 +35,7 @@ In **Settings → Cockpit**, tap **Night mode** to toggle dimming. The adjacent 
 
 **Operator layouts** defaults to **Suggest**. When the game changes operator mode, a brief header button offers a display pair. **Auto** temporarily applies the pair to unpinned displays. **Off** leaves the choice to you. Pin a side to protect it from automatic operator changes. LAND and the optional quantum view temporarily use the full width. Operator layouts never send game input.
 
-**Pinned QCK** has six positions. Tap a position and then any of the 22 commands. Selecting another pinned command swaps the two. **Swipe pages** lets you select up to twelve MFD pages in the order you tap them. Swipe across the display to step between favourites or remove every favourite to disable this gesture. The footer arrows still step through all pages.
+**Pinned QCK** has six positions. Tap a position and then any of the 16 QCK commands. Selecting another pinned command swaps the two. **Swipe pages** lets you select up to twelve MFD pages in the order you tap them. Swipe across the display to step between favourites or remove every favourite to disable this gesture. The footer arrows still step through all pages.
 
 Odyssey remembers the selected pages, configuration tabs, QCK banks, pins, favourites and camera angles by ship class and seat name, if available. Drag to turn the cockpit projection through any angle, twist with two fingers to roll and pinch to zoom. A double-tap resets the current camera. The ship follows the reported heading when enabled. Live pitch and bank remain unavailable.
 
@@ -63,14 +75,14 @@ Open **Settings → Guidance → Callouts** to switch spoken alerts by group. **
 | **Terrain** | Terrain, pull up, gear, sink rate, clearance falling, unstable approach and the game’s PROX warning |
 | **Flight & fuel** | Stick shaker, atmospheric entry, hydrogen and quantum reserves |
 | **Quantum** | Drive spooled, calibration, 30-second arrival, estimated interruption and cooldown |
-| **Ship alerts** | Boost depleted, incoming missile, shield break, low hull and high G-force |
+| **Ship alerts** | Boost depleted, incoming missile, shield break and low hull |
 | **Survival** | Enabled pilot survival warnings |
 
-Switching off **Ship alerts** silences the boost call and restores the original tones for the other four warnings. In **Settings → Audio alerts**, tap an alert name to mute its voice and tone individually. Use **+** and **−** to change the low-hull and high-G thresholds. Set **Alert volume** to **0%** to silence all voices, tones and tests. Visual warnings remain available.
+Switching off **Ship alerts** silences the boost call and restores the original tones for the other three warnings. In **Settings → Audio alerts**, tap an alert name to mute its voice and tone individually. Use **+** and **−** to change the low-hull threshold. Set **Alert volume** to **0%** to silence all voices, tones and tests. Visual warnings remain available.
 
 ## Boost, weapon readiness and server performance
 
-- **Boost** shows the remaining reserve under the cockpit hologram and in LAND. Outside LAND, the exhaust lights up while boost is engaged. **Flight** shows active and critical status. Of the 177 local models, 128 have identifiable rear thruster groups. The remaining models use a single aft glow. A critical reading or empty reserve triggers **Boost depleted**. To preview the exhaust, use **Settings → Boost** in the cockpit demo with a ship model loaded.
+- **Boost** shows the remaining reserve under the cockpit hologram and in LAND. Outside LAND, the exhaust eases into changes in output, with a bright core and a fading plume. Reduced motion uses a static cue. **Flight** shows active and critical status. Of the 177 local models, 128 have identifiable rear thruster groups. The remaining models use a single aft glow. A critical reading or empty reserve triggers **Boost depleted**. To preview the exhaust, use **Settings → Boost** in the cockpit demo with a ship model loaded.
 - **Weapon Config** lists each gun as **Ready**, **Not ready** or **Off** when the game reports its state. The cockpit model groups weapons by name. A count of **2/3** means two of three reporting weapons are ready. Marker locations group the readings visually. The game does not report mount coordinates. The gunner station also shows readiness.
 - Tap the **server icon** beside the connection indicator, choose the **Performance** MFD, or open **Performance** on foot or in a turret. Enable [Game Telemetry Debug Info](telemetry.md) in Star Citizen for up to 60 seconds of server FPS, latency, packet loss and client FPS history. Gaps mean no sample was available. The demo uses simulated history.
 
@@ -142,10 +154,14 @@ With **Keep game focused** (`restore_focus`) enabled, touching the Edge asks Win
 
 Odyssey verifies the foreground window and executable name `StarCitizen.exe` immediately before submitting the chord to [Windows SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput). Windows routes input by focus, which can change between the check and delivery. Avoid switching applications during a tap. Release the bound key and held modifiers first. Keep the game and Odyssey at the same regular user privilege level.
 
-### When steering works but the Windows arrow appears
+### Pointer recovery and game menus
 
-A [public Xeneon Edge report](https://jira.external-share.com/issue/8c03f3e8-a6ae-41cb-9622-39f98e413075/BGMR-20026) describes a visible pointer on the next mouse movement after touch. The touch window has no arrow cursor, handles [WM_SETCURSOR](https://learn.microsoft.com/en-us/windows/win32/menurc/wm-setcursor) locally and declines [Windows press-and-hold and flick gestures](https://learn.microsoft.com/en-us/windows/win32/tablet/wm-tablet-querysystemgesturestatus-message). This only affects the Odyssey surface. It cannot control a cursor the game or driver draws over the game window.
+Keep **Settings → Key bindings → Keep game focused** on. The protected touch window leaves the game’s cursor alone. **Keep mouse off pinned display** only handles physical movement onto the Edge during flight. It is separate from cursor recovery.
 
-**Settings → Enforce display → Cursor recovery** is on by default and works independently of pinning. With live telemetry, Keep game focused and the protected touch surface active, Odyssey checks [Windows cursor visibility](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-cursorinfo). After an Edge touch with a previously hidden cursor, it watches for the standard Windows arrow for up to eight seconds. If that arrow is over the focused game client, Odyssey requests one [WM_SETCURSOR refresh](https://learn.microsoft.com/en-us/windows/win32/menurc/wm-setcursor) and checks visibility again. There is no synthetic key, click, mouse move or system-wide pointer change. A visible menu cursor, a custom cursor and the game's own drawn UI are outside this recovery path. The game may ignore the request. The last observation appears below the switch.
+**Settings → Enforce display → Cursor recovery** is on by default. In live gameplay, a protected tap after a hidden pointer starts an eight-second check. If a new standard Windows arrow appears over the game, Odyssey requests one [cursor refresh](https://learn.microsoft.com/en-us/windows/win32/menurc/wm-setcursor). A [public Xeneon Edge issue](https://jira.external-share.com/issue/8c03f3e8-a6ae-41cb-9622-39f98e413075/BGMR-20026) describes this behaviour. **Last check** records the outcome. No mouse movements or game keys are sent by recovery.
 
-If an arrow remains, the reported workaround is to open and close mobiGlas or the Esc menu when safe. Alt+Tab out and back is another option. Check **Keep game focused** and look for the shield before tapping. **Keep mouse off pinned display** handles physical movement onto the Edge separately. Neither option changes global cursor visibility or injects a menu shortcut.
+**Hide arrow** is an optional fallback and starts off for new and upgraded profiles. Enable it only if the Windows arrow persists while steering. After 250 ms of continued visibility following a refresh, a helper uses [MagShowSystemCursor](https://learn.microsoft.com/en-us/windows/win32/api/magnification/nf-magnification-magshowsystemcursor). This temporarily affects the whole Windows desktop. It leaves pointer shapes and speed unchanged. Keep it off if you use magnification or another cursor management utility. It cannot hide graphics drawn by the game.
+
+The [5.0.5 SDK pause flag](https://github.com/cig-oss/starcitizen-sdk/blob/sc-5.0.5/crates/sc-telemetry-proto/proto/sc/game/telemetry/v1/types.proto#L692-L695) does not identify every overlay. Odyssey cancels a pending check and releases the guard on detected Esc, F1, F2, F11, I, F, Tab and Windows key presses, and before sending a map, mobiGlas or inventory command. Recovery waits at least two seconds after these detected menu inputs and requires another hidden pointer reading and a new touch. Very short presses, custom bindings and controllers can escape detection.
+
+**If you lose the pointer in a menu**, tap **Show pointer** when Hide arrow is enabled, or switch away from the game. Turn off **Cursor recovery** if the problem repeats. Focus protection can remain on. When safe, close and reopen the affected menu. The helper also watches for focus loss, crossing onto another app, a custom cursor, loss of live gameplay, an expired 600 ms heartbeat or Odyssey closing. If both processes are forcibly terminated together, Windows may need a sign-out to recover.

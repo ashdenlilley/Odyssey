@@ -152,10 +152,14 @@ assert.equal(new FlightRecorder().persist, false);
 const tuned = new FlightRecorder(),
   escort = preview('ship');
 escort.vehicle.state.health = 0.48;
-escort.vehicle.state.flight.instruments.g_meter.current = 5.9;
+escort.vehicle.state.flight.instruments.g_meter.current = -15;
 packet(tuned, escort, 0, { audioSettings: { hull: 50, gforce: 5 } });
-assert.ok(tuned.log.events.some((e) => e.label === 'High G'));
-assert.ok(tuned.log.events.some((e) => e.label === 'Low hull'));
+assert.equal(tuned.samples.at(-1).g, -15);
+assert.equal(tuned.log.g, 15);
+assert.deepEqual(
+  tuned.log.events.filter((e) => e.kind === 'warning').map((e) => e.label),
+  ['Low hull'],
+);
 const demo = new FlightRecorder();
 demo.observe({ ...live(escort), demo: true }, 0);
 assert.equal(demo.samples.length, 601);

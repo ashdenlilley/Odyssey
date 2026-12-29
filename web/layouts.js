@@ -16,6 +16,28 @@ const baseKeys = ['countermeasures', 'noise', 'landing_request', 'gear', 'lights
 const basePages = ['Power Management', 'Configuration', 'Flight', 'QCK', 'Self Status', 'LOG'];
 const only = (v, set, base, n) =>
   Array.isArray(v) ? [...new Set(v.filter((k) => set.includes(k)))].slice(0, n) : [...base];
+// Keep existing toggle slots and unrelated pins in place. A second legacy
+// command for the same toggle frees up one position for a default shortcut.
+const previousPins = new Map([
+  ['open_doors', 'doors'],
+  ['close_doors', 'doors'],
+  ['lock_doors', 'lock'],
+  ['unlock_doors', 'lock'],
+  ['open_ports', 'ports'],
+  ['close_ports', 'ports'],
+]);
+function pinnedKeys(saved) {
+  if (!Array.isArray(saved) || saved.length !== 6) return [...baseKeys];
+  const used = new Set();
+  const slots = saved.map((id) => {
+    const key = previousPins.get(id) || id;
+    if (!Object.hasOwn(commands, key) || used.has(key) || (key !== id && saved.includes(key))) return null;
+    used.add(key);
+    return key;
+  });
+  const fresh = baseKeys.filter((key) => !used.has(key));
+  return slots.map((key) => key ?? fresh.shift());
+}
 export function cockpitOptions(raw = {}) {
   const layouts = Object.create(null);
   for (const [id, item] of Object.entries(raw?.layouts ?? {}).slice(-256)) {
@@ -27,7 +49,6 @@ export function cockpitOptions(raw = {}) {
       !item.sides.every((side) => pages.includes(side?.page))
     )
       continue;
-    const keys = only(item.keys, Object.keys(commands), baseKeys, 6);
     const pose =
       item.pose &&
       ['tilt', 'yaw', 'roll', 'zoom', 'landYaw', 'landTilt'].every((k) => Number.isFinite(item.pose[k]))
@@ -40,7 +61,7 @@ export function cockpitOptions(raw = {}) {
         bank: ['systems', 'pinned'].includes(v.bank) ? v.bank : 'flight',
         pinned: !!v.pinned,
       })),
-      keys: keys.length === 6 ? keys : [...baseKeys],
+      keys: pinnedKeys(item.keys),
       pages: only(
         item.pages,
         pages.filter((p) => p !== 'Off'),

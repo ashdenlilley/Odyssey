@@ -9,6 +9,8 @@ struct Pin {
     mouse: bool,
     #[serde(default = "default_refresh")]
     refresh_cursor: bool,
+    #[serde(default)]
+    hide_arrow: bool,
 }
 fn default_refresh() -> bool {
     true
@@ -20,6 +22,7 @@ impl Default for Pin {
             id: String::new(),
             mouse: true,
             refresh_cursor: true,
+            hide_arrow: false,
         }
     }
 }
@@ -329,7 +332,7 @@ mod windows {
 
         pub fn state(&self) -> Value {
             json!({
-                "items": self.items, "pinned": self.pin.id, "mouse": self.pin.mouse,"cursor":self.pin.refresh_cursor,
+                "items": self.items, "pinned": self.pin.id, "mouse": self.pin.mouse,"cursor":self.pin.refresh_cursor, "hideArrow": self.pin.hide_arrow,
                 "parked": self.parked, "bypassed": self.bypassed, "supported": true,
                 "error": self.error.as_ref().or(self.load_error.as_ref()),
             })
@@ -365,10 +368,14 @@ mod windows {
         pub fn cursor_recovery(&self) -> bool {
             self.pin.refresh_cursor && !self.parked && !self.bypassed
         }
+        pub fn hide_arrow(&self) -> bool {
+            self.pin.hide_arrow
+        }
         pub fn set_pointer(
             &mut self,
             mouse: Option<bool>,
             cursor: Option<bool>,
+            hide_arrow: Option<bool>,
         ) -> Result<(), String> {
             if self.load_error.is_some() {
                 return Err("Select a display before replacing unreadable display settings".into());
@@ -377,6 +384,7 @@ mod windows {
                 id: self.pin.id.clone(),
                 mouse: mouse.unwrap_or(self.pin.mouse),
                 refresh_cursor: cursor.unwrap_or(self.pin.refresh_cursor),
+                hide_arrow: hide_arrow.unwrap_or(self.pin.hide_arrow),
             };
             next.save(&self.path)
                 .map_err(|e| format!("Cannot save display.json: {e}"))?;
@@ -440,6 +448,7 @@ mod windows {
                 id: id.to_ascii_uppercase(),
                 mouse: self.pin.mouse,
                 refresh_cursor: self.pin.refresh_cursor,
+                hide_arrow: self.pin.hide_arrow,
             };
             if !next.id.is_empty() {
                 self.items = enumerate(window).map_err(|e| format!("Cannot list displays: {e}"))?;
@@ -633,16 +642,21 @@ mod tests {
             id: r"\\?\DISPLAY#EDGE#1".into(),
             mouse: false,
             refresh_cursor: false,
+            hide_arrow: true,
         };
         fs::write(&path, br#"{"id":"edge-a","mouse":false}"#).unwrap();
         let legacy = Pin::load(&path).unwrap();
-        assert!(legacy.refresh_cursor && !legacy.mouse);
+        assert!(legacy.refresh_cursor && !legacy.mouse && !legacy.hide_arrow);
+        let previous: Pin =
+            serde_json::from_str(r#"{"id":"edge-a","mouse":true,"refresh_cursor":true}"#).unwrap();
+        assert!(!previous.hide_arrow && !Pin::default().hide_arrow);
         pin.save(&path).unwrap();
         assert_eq!(Pin::load(&path).unwrap(), pin);
         Pin {
             id: pin.id.to_ascii_lowercase(),
             mouse: false,
             refresh_cursor: false,
+            hide_arrow: true,
         }
         .save(&path)
         .unwrap();

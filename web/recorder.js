@@ -241,12 +241,7 @@ export class FlightRecorder {
       if (prior?.kind === 'hull' && point.time - prior.time < 2000) this.log.events.shift();
       this.add('hull', 'Hull damage', Math.round(point.hull * 100) + '% remaining');
     }
-    const alerts = this.warnings.read(
-      v,
-      this.ship,
-      { hull: audio?.hull ?? 30, gforce: audio?.gforce ?? 7 },
-      point.time,
-    );
+    const alerts = this.warnings.read(v, this.ship, { hull: audio?.hull ?? 30 }, point.time);
     if (alerts.includes('hull'))
       this.add('warning', 'Low hull', Math.round(point.hull * 100) + '% remaining');
     if (alerts.includes('shield')) {
@@ -254,7 +249,6 @@ export class FlightRecorder {
       this.add('shields', 'Shield break');
     }
     if (alerts.includes('missile')) this.add('warning', 'Missile warning');
-    if (alerts.includes('gforce')) this.add('warning', 'High G', point.g.toFixed(1) + ' G');
     for (const kind of ['DECOY', 'NOISE']) {
       const current = charges(f.weapons, kind),
         old = this.lastCharges[kind];

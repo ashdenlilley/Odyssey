@@ -79,7 +79,8 @@ try {
       seen.push(...(await keys.evaluateAll((buttons) => buttons.map((b) => b.dataset.quick))));
       for (const key of await keys.all()) await key.tap({ trial: true });
     }
-    assert.deepEqual(seen.sort(), Object.keys(defaults).sort());
+    assert.deepEqual([...seen, 'master_mode'].sort(), Object.keys(defaults).sort());
+    assert.equal(await page.locator('.master-toggle:visible').count(), 1);
     await tap(`#${side} [data-bank=flight]`);
     await tap(`#${side} [data-quick=countermeasures]`);
   }
@@ -133,12 +134,12 @@ try {
   await tap('[data-record]');
   await page.keyboard.press('ControlRight+KeyY');
   assert.equal(await page.locator('[data-edit=countermeasures] b').textContent(), 'RCtrl+Y');
-  await tap('[data-edit=open_doors]');
+  await tap('[data-edit=doors]');
   await page.selectOption('[data-mod][aria-label="Alt"]', 'LAlt');
   await page.selectOption('[data-main]', 'Tab');
   await tap('[data-save]');
   assert.equal((await last()).cmd, 'save_keys');
-  assert.equal((await last()).settings.bindings.open_doors, 'LAlt+Tab');
+  assert.equal((await last()).settings.bindings.doors, 'LAlt+Tab');
   await notify('key_error', 'Reserved Windows shortcut');
   assert.match(await text('#key-status'), /reserved windows shortcut/i);
   await page.selectOption('[data-main]', 'Z');
@@ -152,7 +153,7 @@ try {
   assert.deepEqual(saved.settings.bindings, {
     ...defaults,
     countermeasures: 'RCtrl+Y',
-    open_doors: 'LAlt+Z',
+    doors: 'LAlt+Z',
     weapons: '',
     ping: '',
   });
@@ -160,7 +161,8 @@ try {
   if (await page.locator('[data-close]').isVisible()) await tap('[data-close]');
   await tap('#setup');
   await tap('#modal [data-open=audio]');
-  const cues = ['missile', 'hull', 'shield', 'gforce'];
+  const cues = ['missile', 'hull', 'shield'];
+  assert.equal(await page.locator('[data-listen]').count(), cues.length);
   for (const [i, id] of cues.entries()) {
     await tap(`[data-listen=${id}]`);
     await page.waitForFunction((index) => window.clips.length > index, i);
@@ -219,22 +221,28 @@ try {
   const v = frame.vehicle.state;
   assert.equal(await page.locator('#faces .sector').count(), 4);
   const baseline = structuredClone(v);
+  v.flight.instruments.g_meter.current = 14;
+  await packet();
+  assert.equal(await page.locator('#proximity').isVisible(), false, 'G load alone has no banner');
+  assert.equal(await page.evaluate(() => window.clips.length), cues.length);
   v.annunciators.misl = 'MAJOR_FLASHING';
   v.health = 0.22;
   v.shields.faces[0] = 0;
-  v.flight.instruments.g_meter.current = 8;
+  v.flight.instruments.g_meter.current = -14;
   await packet();
   await packet();
-  await page.waitForFunction(() => window.clips.length >= 8);
-  // Repeated frames must play each of the four decoded preview buffers exactly once.
+  await page.waitForFunction((count) => window.clips.length >= count * 2, cues.length);
+  // Repeated frames must play each decoded preview buffer exactly once.
   assert.deepEqual(
-    await page.evaluate(() =>
-      window.clips
-        .slice(4)
-        .map((b) => window.clips.indexOf(b))
-        .sort(),
+    await page.evaluate(
+      (count) =>
+        window.clips
+          .slice(count)
+          .map((b) => window.clips.indexOf(b))
+          .sort(),
+      cues.length,
     ),
-    [0, 1, 2, 3],
+    cues.map((_, i) => i),
   );
   Object.assign(v, baseline);
   await packet();

@@ -1679,7 +1679,7 @@ dependencies = [
 
 [[package]]
 name = "odyssey"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "sc-telemetry-client",
  "sc-telemetry-mock",

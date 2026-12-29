@@ -15,12 +15,23 @@ fn defaults() -> Chords {
 
 const EXTRA: &str = "
     power coupled speed_limiter precision gimbal gyro scan quantum
-    master_mode operator_mode target_next target_previous target_clear
+    operator_mode target_next target_previous target_clear
     weapon_group_next weapon_group_previous
     shield_front shield_aft shield_left shield_right shield_top shield_bottom shield_reset
     power_reset weapons_up weapons_down engines_up engines_down shields_up shields_down
     coolers_up coolers_down life_support_up life_support_down radar_up radar_down
     quantum_up quantum_down tractors_up tractors_down";
+
+// A one-way shortcut cannot safely stand in for a toggle. Keep these only
+// for older Odyssey versions sharing the same controls.json.
+const RETIRED: [&str; 6] = [
+    "open_doors",
+    "close_doors",
+    "lock_doors",
+    "unlock_doors",
+    "open_ports",
+    "close_ports",
+];
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -69,6 +80,7 @@ struct Changes {
 pub struct Controls {
     config: Config,
     bindings: BTreeMap<String, Vec<u16>>,
+    retired: Chords,
     // Preserve a file modified outside Odyssey instead of replacing it on save.
     source: Option<String>,
 }
@@ -94,6 +106,10 @@ impl Controls {
     fn parse(source: &str) -> Result<Self, String> {
         let mut config: Config = serde_json::from_str(source.trim_start_matches('\u{feff}'))
             .map_err(|e| e.to_string())?;
+        let retired = RETIRED
+            .into_iter()
+            .filter_map(|name| config.bindings.remove_entry(name))
+            .collect();
         let known = Config::fresh().bindings;
         let mut bindings = BTreeMap::new();
         for (name, chord) in &mut config.bindings {
@@ -116,6 +132,7 @@ impl Controls {
         Ok(Self {
             config,
             bindings,
+            retired,
             source: Some(source.to_owned()),
         })
     }
@@ -140,7 +157,16 @@ impl Controls {
         let mut config = self.config.clone();
         config.enabled = changes.enabled.unwrap_or(config.enabled);
         config.restore_focus = changes.restore_focus.unwrap_or(config.restore_focus);
-        config.bindings.extend(changes.bindings);
+        // The editor can only update active settings. Legacy shortcuts round
+        // trip from disk unchanged, even when saving a complete settings form.
+        for (name, chord) in changes.bindings {
+            let binding = config
+                .bindings
+                .get_mut(&name)
+                .ok_or_else(|| format!("Unknown action {name}"))?;
+            *binding = chord;
+        }
+        config.bindings.extend(self.retired.clone());
         let source = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
         let next = Self::parse(&source)?;
         let current = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -530,6 +556,45 @@ mod tests {
     }
 
     #[test]
+    fn legacy_one_way_bindings_round_trip_without_becoming_toggles() {
+        let path = profile();
+        let legacy = json!({
+            "enabled": true,
+            "bindings": {
+                "open_doors": "F3", "close_doors": "F4",
+                "lock_doors": "F5", "unlock_doors": "F6",
+                "open_ports": "F7", "close_ports": "F8",
+                "doors": "RShift+D", "lock": "", "gear": "G"
+            }
+        });
+        fs::write(&path, legacy.to_string()).unwrap();
+        let mut controls = Controls::load(&path).unwrap();
+        let mut settings = controls.settings();
+        assert_eq!(controls.bindings["doors"], [0xa1, 0x44]);
+        assert_eq!(controls.bindings["gear"], [0x47]);
+        for name in ["lock", "ports"] {
+            assert_eq!(settings["bindings"][name], "");
+            assert!(!controls.bindings.contains_key(name));
+        }
+        for name in RETIRED {
+            assert!(settings["bindings"].get(name).is_none());
+            assert!(settings["defaults"].get(name).is_none());
+            assert!(!controls.bindings.contains_key(name));
+            assert!(controls.trigger(name).is_err());
+        }
+        settings["bindings"]["ports"] = json!("RAlt+P");
+        controls.save(&path, settings).unwrap();
+        let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let reloaded = Controls::load(&path).unwrap();
+        assert_eq!(reloaded.bindings["ports"], [0xa5, 0x50]);
+        for name in RETIRED {
+            assert_eq!(saved["bindings"][name], legacy["bindings"][name]);
+            assert!(!reloaded.bindings.contains_key(name));
+        }
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn upgrades_preserve_blanks_and_custom_shortcuts_even_while_disabled() {
         let path = profile();
         let existing = r#"{"enabled":false,"restore_focus":false,"bindings":{"gear":"Alt+N","vtol":"","power_reset":"F9"}}"#;
@@ -560,6 +625,7 @@ mod tests {
         for invalid in [
             json!({"bindings":{"gear":"G,H"}}),
             json!({"bindings":{"gear":["G","H"]}}),
+            json!({"bindings":{"open_doors":"Ctrl+D"}}),
             json!({"enabled":false,"bindings":{"typo":"G"}}),
             json!({"enabled":true,"other":true}),
         ] {

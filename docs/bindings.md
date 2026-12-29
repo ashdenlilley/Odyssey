@@ -1,4 +1,4 @@
-# QCK keyboard reference
+# Cockpit keyboard reference
 
 The table uses the keyboard column of the [Star Citizen 5.0.0 default profile export](https://github.com/bshehram/starcitizen-moza-hotas/blob/e29c5346b8500a8cc08421b62150f304f44092c8/reference/SC_KEYBINDS_DATABASE_v5.0.md). This community reference identifies game build 5.0.205.51942, change 13486822. Your saved game profile can override any of these keys. Compare the two profiles in [Star Citizen’s advanced keybindings](https://support.robertsspaceindustries.com/hc/en-us/articles/360000134267-Set-up-keybindings-for-your-peripherals) and Odyssey’s settings.
 
@@ -22,14 +22,11 @@ The table uses the keyboard column of the [Star Citizen 5.0.0 default profile ex
 | Thruster power | I | `v_power_toggle_thrusters` |
 | Weapon power | P | `v_power_toggle_weapons` |
 | Shield power | O | `v_power_toggle_shields` |
-| Open all doors | Unbound | `v_open_all_doors` |
-| Close all doors | Unbound | `v_close_all_doors` |
-| Lock all doors | Unbound | `v_lock_all_doors` |
-| Unlock all doors | Unbound | `v_unlock_all_doors` |
-| Open item ports (unlock) | Unbound | `v_unlock_all_ports` |
-| Close item ports (lock) | Unbound | `v_lock_all_ports` |
+| Cycle Master Mode (Short Press) | Unbound | `v_master_mode_cycle` |
 
-**Unbound** means Star Citizen supplies no default keyboard shortcut. To use a key for one of those commands, assign the same unused chord to that command in the game and in Odyssey. The six individual door and port commands are independent of their toggles. Item ports hold removable components. Their lock state is separate from door locks.
+**Unbound** means Star Citizen supplies no default keyboard shortcut. To use a key for one of those commands, assign the same unused chord to that command in the game and in Odyssey. Select the game's toggle bindings for **All doors**, **Door locks** and **Item ports**. Odyssey disregards old one-way shortcuts. The port toggle operates item port locks. The [vehicle telemetry definition](https://github.com/cig-oss/starcitizen-sdk/blob/sc-5.0.5/crates/sc-telemetry-proto/proto/sc/game/telemetry/v1/types.proto#L264-L292) exposes door status only.
+
+**Master mode** has a dedicated control on the ship displays. The default B binding is a long press. A keyboard tap in Odyssey requires a separate short-press binding. Leave this blank to use the SDK action where advertised.
 
 **Countermeasures.** The game has two countermeasure types. [Noise is also known as chaff](https://starcitizen.tools/Countermeasures). A tap of H launches the currently selected decoy burst. Holding H in the game changes the burst size before launch. These are separate actions from J.
 

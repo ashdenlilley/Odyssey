@@ -230,24 +230,9 @@ mod win {
         match msg {
             WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
             WM_POINTERACTIVATE => return PA_NOACTIVATE as isize,
-            // This popup is only hit-testable while the game owns focus.
-            // Never forward cursor selection to the owner or install a new
-            // cursor over the game's. No global ShowCursor/ClipCursor changes.
-            WM_SETCURSOR => {
-                // Explicitly clear a stale arrow while the pointer is on
-                // our protected client. A null class cursor alone inherits it.
-                // SAFETY: Only operate on our own hit-tested client area.
-                if wp == hwnd as usize
-                    && lp as u16 as u32 == HTCLIENT
-                    && !GAME.get().is_null()
-                    && unsafe { GetForegroundWindow() } == GAME.get()
-                {
-                    unsafe {
-                        SetCursor(null_mut());
-                    }
-                }
-                return 1;
-            }
+            // Leave the game's pointer alone. Explicitly clearing our cursor
+            // here can also blank the pointer on return to an in-game menu.
+            WM_SETCURSOR => return 1,
             WM_TABLET_QUERYSYSTEMGESTURESTATUS => {
                 return (TABLET_DISABLE_FLICKS
                     | TABLET_DISABLE_PRESSANDHOLD
@@ -402,6 +387,7 @@ mod win {
             }
             if input.id < MOUSE && input.phase == Phase::Down {
                 self.cursor.contact(Instant::now());
+                self.refresh();
             }
             let send = |c| emit(web, "native_touch", json!(c));
             if input.id == u32::MAX {
@@ -496,23 +482,41 @@ mod win {
             }
         }
 
+        pub fn menu_opening(&mut self) {
+            self.cursor.menu(Instant::now());
+        }
+
+        pub fn release_cursor(&mut self, web: &WebView) {
+            self.cursor.release(web);
+        }
+
         pub fn wait(
             &mut self,
             web: &WebView,
             enabled: bool,
-            recover: bool,
+            mode: crate::cursor::Mode,
             flow: &mut ControlFlow,
         ) {
-            if !recover {
-                self.cursor.cancel();
-            }
+            self.cursor.configure(
+                if enabled {
+                    mode
+                } else {
+                    crate::cursor::Mode::Off
+                },
+                web,
+            );
             if self.enabled != enabled || (enabled && Instant::now() >= self.next) {
                 self.enabled = enabled;
                 self.sync(web);
-                if recover && self.area.is_some() {
+                if self.area.is_some() {
                     self.cursor.poll(GAME.get(), web)
                 }
-                self.next = Instant::now() + POLL;
+                self.next = Instant::now()
+                    + if self.cursor.watching() {
+                        Duration::from_millis(20)
+                    } else {
+                        POLL
+                    };
             }
             if enabled && !matches!(*flow,ControlFlow::WaitUntil(t) if t<=self.next) {
                 *flow = ControlFlow::WaitUntil(self.next);

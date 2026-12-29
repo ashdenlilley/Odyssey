@@ -1,18 +1,16 @@
 import { voice } from './voice.js';
 import { survivalLabels } from './survival.js';
-import gforce from './audio/gforce.wav';
 import hull from './audio/hull.wav';
 import missile from './audio/missile.wav';
 import shield from './audio/shield.wav';
 import { WarningMonitor } from './warnings.js';
 import { icon } from './graphics.js';
 
-const cues = { missile, shield, hull, gforce };
+const cues = { missile, shield, hull };
 const labels = {
   missile: 'Incoming missile',
   shield: 'Shield break',
   hull: 'Low hull',
-  gforce: 'High G-force',
 };
 const prefKey = 'odyssey.audio.v2';
 const range = (value, min, max, fallback) =>
@@ -25,7 +23,6 @@ try {
 const settings = {
   volume: range(stored.volume, 0, 100, 55),
   hull: range(stored.hull, 5, 90, 30),
-  gforce: range(stored.gforce, 2, 20, 7),
   muted: Array.isArray(stored.muted) ? stored.muted.filter((id) => Object.hasOwn(cues, id)) : [],
 };
 let context,
@@ -135,13 +132,12 @@ export function audioPanel() {
   return `<div class="volume"><label for="master">Alert volume</label><input id="master" type="range" min="0" max="100" value="${settings.volume}"><output>${settings.volume}%</output></div>
     <div class="alerts">${Object.entries(labels)
       .map(([id, label]) => {
-        const threshold = id === 'hull' || id === 'gforce';
         return `<div class="alert-row">
         <button data-audio="${id}" role="switch" aria-label="${label}" aria-checked="${!settings.muted.includes(id)}">${icon('sound', 26)} ${label}</button>
         ${
-          threshold
+          id === 'hull'
             ? `<div class="threshold"><button data-adjust="${id}" data-delta="-1" aria-label="Decrease ${label}">${icon('minus', 25)}</button>
-        <output>${settings[id]}${id === 'hull' ? '%' : ' G'}</output>
+        <output>${settings.hull}%</output>
         <button data-adjust="${id}" data-delta="1" aria-label="Increase ${label}">${icon('plus', 25)}</button></div>`
             : `<span>${id === 'shield' ? 'Face or total · 0%' : 'MISL warning'}</span>`
         }
@@ -159,7 +155,6 @@ export function restoreAudio(prefs) {
   if (!prefs) return;
   settings.volume = range(prefs.volume, 0, 100, 55);
   settings.hull = range(prefs.hull, 5, 90, 30);
-  settings.gforce = range(prefs.gforce, 2, 20, 7);
   settings.muted = (Array.isArray(prefs.muted) ? prefs.muted : []).filter((id) => Object.hasOwn(cues, id));
   if (bus) bus.gain.value = settings.volume / 100;
 }
@@ -201,15 +196,9 @@ export function bindAudio(parent, assist) {
         b.setAttribute('aria-checked', String(muted));
         if (!muted) silence();
       }
-      if (adjust) {
-        const hull = adjust === 'hull';
-        settings[adjust] = range(
-          settings[adjust] + Number(delta) * (hull ? 5 : 1),
-          hull ? 5 : 2,
-          hull ? 90 : 20,
-          settings[adjust],
-        );
-        b.parentElement.querySelector('output').value = settings[adjust] + (hull ? '%' : ' G');
+      if (adjust === 'hull') {
+        settings.hull = range(settings.hull + Number(delta) * 5, 5, 90, settings.hull);
+        b.parentElement.querySelector('output').value = settings.hull + '%';
       }
       persist();
     };

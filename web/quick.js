@@ -14,26 +14,33 @@ export const commands = {
   lights: ['Lights', 'lights'],
   doors: ['All doors', 'doors'],
   lock: ['Door locks', 'lock'],
-  ports: ['Port locks', 'ports'],
+  ports: ['Item ports', 'ports'],
   ping: ['Ping', 'sensors'],
   flight_ready: ['Flight ready', 'power'],
   engines: ['Engines', 'engines'],
   weapons: ['Weapons', 'weapons'],
   shields: ['Shields', 'shields'],
-  open_doors: ['Open all', 'open'],
-  close_doors: ['Close all', 'closeDoors'],
-  lock_doors: ['Lock all', 'lock'],
-  unlock_doors: ['Unlock all', 'unlock'],
-  open_ports: ['Open ports', 'openPort'],
-  close_ports: ['Close ports', 'closePort'],
 };
-const ids = Object.keys(commands);
+const editable = { ...commands, master_mode: ['Master mode', 'cycle'] };
+const ids = Object.keys(editable);
+const quickIds = Object.keys(commands);
+
+// A dedicated control stays available independently of the selected MFDs.
+export function masterButton(s) {
+  const current = s.frame.vehicle?.state?.master_mode;
+  const mode = { NAVIGATION: 'NAV', SCM: 'SCM', STEALTH: 'Stealth' }[current?.mode];
+  const switching = current?.spooled === false;
+  const label = switching ? 'Switching' : 'Master mode';
+  return `<button data-quick="master_mode" class="master-toggle" aria-label="Cycle master mode${mode ? ', ' + mode : ''}${switching ? ', switching' : ''}" ${switching ? 'disabled' : ''}>
+   <span>${label}</span><strong>${mode ?? 'Cycle'}</strong>${icon('cycle', 24)}</button>`;
+}
 export function previewKeys() {
   let saved;
   try {
     saved = JSON.parse(localStorage.getItem('odyssey.preview.keys'));
   } catch {}
-  return { defaults, enabled: true, restore_focus: true, keys: [], bindings: { ...defaults }, ...saved };
+  const bindings = Object.fromEntries(ids.map((id) => [id, saved?.bindings?.[id] ?? defaults[id]]));
+  return { enabled: true, restore_focus: true, keys: [], ...saved, defaults, bindings };
 }
 function hint(s, id) {
   const chord = s.keyConfig.bindings[id];
@@ -48,9 +55,11 @@ export function liveState(s, id) {
     return charges(s.frame.weapons, kind)?.amount;
   }
   if (!v) return;
+  if (id === 'master_mode') return v.master_mode?.mode;
   if (id === 'gear' || id === 'vtol') return v.flight?.state?.[id];
-  if (['doors', 'open_doors', 'close_doors'].includes(id)) return v.doors?.open_state;
-  if (['lock', 'lock_doors', 'unlock_doors'].includes(id)) return v.doors?.lock_state;
+  if (id === 'doors') return v.doors?.open_state;
+  if (id === 'lock') return v.doors?.lock_state;
+  if (id === 'ports') return; // No item-port status in the 5.0.5 SDK.
   if (id === 'lights') return v.lights_enabled;
   const f = v.flight?.settings;
   const flag =
@@ -70,12 +79,12 @@ export function quick(s, side) {
     </div><div class="quick-grid ${systems ? 'systems' : pinned ? 'pinned' : ''}" >${(pinned
       ? s.layout.keys
       : systems
-        ? ids.slice(12)
-        : ids.slice(0, 12)
+        ? quickIds.slice(12)
+        : quickIds.slice(0, 12)
     )
       .map((id) => {
         const [label, glyph] = commands[id],
-          value = /^(?:open|close|lock|unlock)_/.test(id) ? null : liveState(s, id),
+          value = liveState(s, id),
           key = hint(s, id);
         return `<button type="button" class="quick-key ${[true, 'DEPLOYED', 'OPENED', 'LOCKED'].includes(value) ? 'lit' : ''}" data-quick="${id}" title="${esc(label)} · ${esc(key)}">
         ${typeof value === 'number' ? `<b>${value}</b>` : typeof value === 'string' && value !== 'UNSPECIFIED' ? `<b class="state-label">${esc(value)}</b>` : ''}
@@ -132,7 +141,7 @@ function keyList(current, draft) {
   return ids
     .map(
       (id) => `<button data-edit="${id}" class="${id === current ? 'selected' : ''}">
-      ${icon(commands[id][1], 26)}<span>${commands[id][0]}</span><b>${esc(draft.bindings[id] || '—')}</b></button>`,
+      ${icon(editable[id][1], 26)}<span>${editable[id][0]}</span><b>${esc(draft.bindings[id] || '—')}</b></button>`,
     )
     .join('');
 }
@@ -172,11 +181,11 @@ export function keyEditor(parent, s, commit, initial = 'countermeasures') {
     const chord = draft.bindings[current] || '',
       parts = chord.split('+'),
       key = parts.pop();
-    const name = commands[current][0];
+    const name = editable[current][0];
     const refs = ids.filter(
       (x) => x !== current && chord && draft.bindings[x]?.toLowerCase() === chord.toLowerCase(),
     );
-    editor.innerHTML = `<div class="editing">${icon(commands[current][1], 34)} ${name}</div>
+    editor.innerHTML = `<div class="editing">${icon(editable[current][1], 34)} ${name}</div>
       <button data-record aria-label="Record shortcut">${esc(chord || 'Unbound')} ${icon('keyboard', 31)}</button>
       <div class="chord">${modifiers
         .map(
@@ -198,7 +207,7 @@ export function keyEditor(parent, s, commit, initial = 'countermeasures') {
         .join('')}
         <select aria-label="Main key" data-main>${option('', 'Key', !key)}${choices.map((k) => option(k, k, k.toLowerCase() === key.toLowerCase())).join('')}</select>
       </div>
-      <p class="${refs.length ? 'caution' : ''}">${refs.length ? 'Also assigned to ' + refs.map((id) => commands[id][0]).join(', ') : 'Tap the shortcut and press a key combination, or use the selectors above.'}</p>
+      <p class="${refs.length ? 'caution' : ''}">${refs.length ? 'Also assigned to ' + refs.map((id) => editable[id][0]).join(', ') : current === 'master_mode' ? 'Match Cycle Master Mode (Short Press) in Star Citizen. The default long press uses a separate binding.' : 'Tap the shortcut and press a key combination, or use the selectors above.'}</p>
       <div class="toolbar"><button data-clear>Clear</button><button data-revert>Default · ${esc(defaults[current] || '—')}</button></div>`;
     keyButton().querySelector('b').textContent = chord || '—';
   }

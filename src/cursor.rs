@@ -1,6 +1,39 @@
-//! Observe a short touch → mouse handover while the game owns the foreground.
-//! The layer owns its *own* cursor. Only the game can choose its cursor.
+//! A protected touch can leave a Windows arrow over the game's raw-input
+//! camera. Only follow an observed hidden → touch → visible-arrow transition.
 use std::time::{Duration, Instant};
+
+mod guard;
+#[cfg(windows)]
+pub use guard::guard_main;
+#[cfg(windows)]
+mod win;
+
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub enum Mode {
+    #[default]
+    Off,
+    Waiting,
+    Refresh(u64),
+    Hide(u64),
+}
+
+pub fn menu_command(name: &str) -> bool {
+    matches!(
+        name,
+        "star_map" | "v_starmap" | "mobiglas" | "inventory" | "pc_pit_inventory"
+    )
+}
+
+impl Mode {
+    pub fn select(enabled: bool, hide: bool, session: Option<u64>) -> Self {
+        match (enabled, hide, session) {
+            (false, _, _) => Self::Off,
+            (_, _, None) => Self::Waiting,
+            (_, false, Some(id)) => Self::Refresh(id),
+            (_, true, Some(id)) => Self::Hide(id),
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Cursor {
@@ -10,131 +43,146 @@ enum Cursor {
     Other,
 }
 
+#[derive(Debug, PartialEq)]
+enum Action {
+    None,
+    Refresh,
+    StartGuard,
+}
+
 #[derive(Default)]
 pub struct Recovery {
+    mode: Mode,
     hidden: bool,
     until: Option<Instant>,
-    requested: Option<Instant>,
+    requested: bool,
+    visible_since: Option<Instant>,
+    menu_until: Option<Instant>,
     status: &'static str,
     #[cfg(windows)]
     reported: &'static str,
+    #[cfg(windows)]
+    guard: Option<guard::Guard>,
 }
 
 impl Recovery {
-    pub fn cancel(&mut self) {
+    fn reset(&mut self) {
         self.until = None;
-        self.requested = None;
+        self.requested = false;
+        self.visible_since = None;
         self.hidden = false;
     }
-    pub fn contact(&mut self, now: Instant) {
-        if self.requested.is_some() {
-            return;
-        }
-        if self.hidden || self.until.is_some() {
-            self.until = Some(now + Duration::from_secs(8));
-        } else if self.status.is_empty() {
-            self.status = "No hidden pointer before touch";
+
+    fn set_mode(&mut self, mode: Mode) {
+        if self.mode != mode {
+            self.cancel();
+            self.mode = mode;
         }
     }
-    // Report a visible standard arrow once only. A visible pointer before
-    // contact, a custom game cursor, or an expired opportunity never qualifies.
-    fn sample(&mut self, cursor: Cursor, now: Instant) -> bool {
-        if cursor != Cursor::Suppressed {
-            self.hidden = cursor == Cursor::Hidden
+
+    pub fn cancel(&mut self) {
+        if self.until.is_some() {
+            self.status = "Check ended · Gameplay or focus changed";
         }
-        if let Some(at) = self.requested {
-            if now.duration_since(at) >= Duration::from_millis(250) {
-                self.status = match cursor {
-                    Cursor::Arrow => "Windows arrow still visible after refresh",
-                    Cursor::Other => "Game selected another cursor",
-                    Cursor::Hidden => "Pointer hidden after refresh",
-                    Cursor::Suppressed => "Touch still suppressing pointer",
-                };
-                self.requested = None;
+        #[cfg(windows)]
+        if let Some(guard) = self.guard.take() {
+            self.status = guard.stop();
+        }
+        self.reset();
+    }
+
+    // The SDK menu flag covers pause only. A known map/inventory action
+    // invalidates the whole touch even if the menu opens asynchronously.
+    pub fn menu(&mut self, now: Instant) {
+        self.cancel();
+        self.menu_until = Some(now + Duration::from_secs(2));
+        self.status = "Recovery paused · Menu or interaction";
+    }
+
+    fn paused(&self, now: Instant) -> bool {
+        self.menu_until.is_some_and(|end| now < end)
+    }
+
+    pub fn contact(&mut self, now: Instant) {
+        #[cfg(windows)]
+        if self.guard.is_some() {
+            return;
+        }
+        if self.requested || self.paused(now) {
+            return;
+        }
+        match self.mode {
+            Mode::Off => self.status = "Recovery paused · Check display settings",
+            Mode::Waiting => self.status = "Touch detected · Waiting for live gameplay",
+            _ if self.hidden || self.until.is_some() => {
+                self.until = Some(now + Duration::from_secs(8));
+                self.status = "Touch detected · Watching for Windows arrow";
             }
-            return false;
+            _ => self.status = "No hidden pointer before touch",
+        }
+    }
+
+    fn sample(&mut self, cursor: Cursor, in_game: bool, now: Instant) -> Action {
+        // Suppression is Windows' touch mode. It is not evidence that the
+        // game had previously hidden the mouse.
+        if self.paused(now) {
+            return Action::None;
+        }
+        if cursor != Cursor::Suppressed {
+            self.hidden = cursor == Cursor::Hidden && in_game;
         }
         let Some(until) = self.until else {
-            return false;
+            return Action::None;
         };
         if now >= until {
-            self.until = None;
-            self.status = "No Windows arrow detected in 8 s";
-            return false;
+            self.reset();
+            self.status = "No sustained Windows arrow over game in 8 s";
+            return Action::None;
+        }
+        // The first visible sample can still be over the Edge. Keep the
+        // opportunity open without touching the pointer on another window.
+        if !in_game || cursor == Cursor::Suppressed {
+            self.visible_since = None;
+            return Action::None;
+        }
+        if self.requested {
+            if cursor == Cursor::Arrow {
+                let since = *self.visible_since.get_or_insert(now);
+                if now.duration_since(since) < Duration::from_millis(250) {
+                    return Action::None;
+                }
+                self.reset();
+                if matches!(self.mode, Mode::Hide(_)) {
+                    return Action::StartGuard;
+                }
+                self.status = "Windows arrow still visible after refresh";
+            } else {
+                self.reset();
+                self.status = if cursor == Cursor::Hidden {
+                    self.hidden = true;
+                    "Pointer hidden after refresh"
+                } else {
+                    "Game selected another cursor"
+                };
+            }
+            return Action::None;
         }
         match cursor {
-            Cursor::Arrow => {
-                self.until = None;
-                self.requested = Some(now);
-                self.status = "Arrow detected · Refresh requested";
-                true
-            }
+            Cursor::Arrow => match self.mode {
+                Mode::Hide(_) | Mode::Refresh(_) => {
+                    self.requested = true;
+                    self.visible_since = Some(now);
+                    self.status = "Arrow detected · Refresh requested";
+                    Action::Refresh
+                }
+                _ => Action::None,
+            },
             Cursor::Other => {
                 self.until = None;
                 self.status = "Custom cursor left unchanged";
-                false
+                Action::None
             }
-            _ => false,
-        }
-    }
-}
-
-#[cfg(windows)]
-impl Recovery {
-    pub fn poll(&mut self, game: windows_sys::Win32::Foundation::HWND, web: &wry::WebView) {
-        use std::ptr::null_mut;
-        use windows_sys::Win32::{
-            Foundation::RECT, Graphics::Gdi::ScreenToClient, UI::WindowsAndMessaging::*,
-        };
-        // SAFETY: The handle belongs to the foreground game validated by the
-        // input layer. All structures live on this stack. No cursor ownership,
-        // clipping, mouse capture or display counters are changed here.
-        unsafe {
-            let mut info = CURSORINFO {
-                cbSize: size_of::<CURSORINFO>() as u32,
-                ..Default::default()
-            };
-            if game.is_null() || game != GetForegroundWindow() || GetCursorInfo(&mut info) == 0 {
-                self.cancel();
-                return;
-            }
-            let cursor = if info.flags & CURSOR_SUPPRESSED != 0 {
-                Cursor::Suppressed
-            } else if info.flags & CURSOR_SHOWING == 0 || info.hCursor.is_null() {
-                Cursor::Hidden
-            } else if info.hCursor == LoadCursorW(null_mut(), IDC_ARROW) {
-                Cursor::Arrow
-            } else {
-                Cursor::Other
-            };
-            if self.sample(cursor, Instant::now()) {
-                let mut pos = info.ptScreenPos;
-                let mut r = RECT::default();
-                // Limit the request to the game's actual client, never its
-                // non-client frame, menus, overlays or another application.
-                if WindowFromPoint(pos) != game
-                    || ScreenToClient(game, &mut pos) == 0
-                    || GetClientRect(game, &mut r) == 0
-                    || !(r.left..r.right).contains(&pos.x)
-                    || !(r.top..r.bottom).contains(&pos.y)
-                    || GetForegroundWindow() != game
-                {
-                    self.requested = None;
-                    self.status = "Arrow outside game client";
-                } else {
-                    // WM_MOUSEMOVE is a reason code in the high word. Only
-                    // WM_SETCURSOR is posted. Never send a mouse or key event.
-                    let reason = ((WM_MOUSEMOVE << 16) | HTCLIENT) as isize;
-                    if SendNotifyMessageW(game, WM_SETCURSOR, game as usize, reason) == 0 {
-                        self.requested = None;
-                        self.status = "Cursor refresh unavailable";
-                    }
-                }
-            }
-            if self.status != self.reported {
-                self.reported = self.status;
-                crate::emit(web, "cursor_status", serde_json::json!(self.status));
-            }
+            _ => Action::None,
         }
     }
 }
@@ -142,30 +190,156 @@ impl Recovery {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use Action::*;
+
     #[test]
-    fn recovery_is_bounded_and_ignores_existing_menu_cursors() {
+    fn a_guard_requires_the_explicit_opt_in_and_a_current_session() {
+        assert_eq!(Mode::select(true, false, Some(1)), Mode::Refresh(1));
+        assert_eq!(Mode::select(true, true, Some(1)), Mode::Hide(1));
+        assert_eq!(Mode::select(false, true, Some(1)), Mode::Off);
+        assert_eq!(Mode::select(true, true, Option::None), Mode::Waiting);
+        let t = Instant::now();
+        for mode in [Mode::Off, Mode::Waiting] {
+            let mut r = Recovery::default();
+            r.set_mode(mode);
+            r.sample(Cursor::Hidden, true, t);
+            r.contact(t);
+            assert_eq!(r.sample(Cursor::Arrow, true, t), None);
+            assert!(!r.status.is_empty());
+        }
+    }
+
+    #[test]
+    fn new_arrow_may_cross_from_edge_before_returning_to_game() {
         let mut r = Recovery::default();
         let t = Instant::now();
-        assert!(!r.sample(Cursor::Arrow, t));
+        r.set_mode(Mode::Hide(12));
+        r.sample(Cursor::Hidden, true, t);
+        r.sample(Cursor::Suppressed, false, t);
         r.contact(t);
-        assert!(!r.sample(Cursor::Arrow, t));
-        assert!(!r.sample(Cursor::Hidden, t));
+        assert_eq!(r.sample(Cursor::Arrow, false, t), None);
+        assert_eq!(r.sample(Cursor::Other, false, t), None);
+        assert_eq!(r.sample(Cursor::Arrow, true, t), Refresh);
+        assert_eq!(
+            r.sample(Cursor::Arrow, false, t + Duration::from_millis(260)),
+            None
+        );
+        assert_eq!(
+            r.sample(Cursor::Arrow, true, t + Duration::from_millis(300)),
+            None
+        );
+        assert_eq!(
+            r.sample(Cursor::Arrow, true, t + Duration::from_millis(550)),
+            StartGuard
+        );
+        assert_eq!(r.sample(Cursor::Arrow, true, t), None);
         r.contact(t);
-        assert!(!r.sample(Cursor::Suppressed, t));
-        assert!(r.sample(Cursor::Arrow, t));
-        assert!(!r.sample(Cursor::Arrow, t + Duration::from_millis(100)));
-        assert!(!r.sample(Cursor::Arrow, t + Duration::from_millis(320)));
+        assert_eq!(r.status, "No hidden pointer before touch");
+        assert_eq!(r.sample(Cursor::Arrow, true, t), None);
+    }
+
+    #[test]
+    fn no_guard_on_suppression_alone_or_menu_custom_cursor_or_changed_session() {
+        let t = Instant::now();
+        let mut r = Recovery::default();
+        r.set_mode(Mode::Hide(1));
+        for cursor in [Cursor::Suppressed, Cursor::Arrow, Cursor::Other] {
+            r.sample(cursor, true, t);
+            r.contact(t);
+            assert_eq!(r.sample(Cursor::Arrow, true, t), None);
+        }
+        for mode in [Mode::Waiting, Mode::Off, Mode::Refresh(1), Mode::Hide(2)] {
+            r.set_mode(Mode::Hide(1));
+            r.sample(Cursor::Hidden, true, t);
+            r.contact(t);
+            r.set_mode(mode);
+            assert_eq!(r.sample(Cursor::Arrow, true, t), None);
+        }
+        r.sample(Cursor::Hidden, true, t);
+        r.contact(t);
+        assert_eq!(r.sample(Cursor::Other, true, t), None);
+        assert_eq!(r.sample(Cursor::Arrow, true, t), None);
+    }
+
+    #[test]
+    fn guard_stands_down_after_a_successful_refresh_or_session_change() {
+        for cursor in [Cursor::Hidden, Cursor::Other, Cursor::Suppressed] {
+            let t = Instant::now();
+            let mut r = Recovery::default();
+            r.set_mode(Mode::Hide(1));
+            r.sample(Cursor::Hidden, true, t);
+            r.contact(t);
+            assert_eq!(r.sample(Cursor::Arrow, true, t), Refresh);
+            assert_eq!(r.sample(cursor, true, t + Duration::from_millis(60)), None);
+            if cursor == Cursor::Suppressed {
+                r.set_mode(Mode::Waiting);
+            }
+            assert_eq!(
+                r.sample(Cursor::Arrow, true, t + Duration::from_millis(500)),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn menu_commands_cancel_pending_checks_and_require_a_fresh_game_baseline() {
+        for name in ["star_map", "v_starmap", "mobiglas", "pc_pit_inventory"] {
+            assert!(menu_command(name));
+        }
+        assert!(!menu_command("v_toggle_all_ports"));
+        for mode in [Mode::Hide(7), Mode::Refresh(7)] {
+            let t = Instant::now();
+            let mut r = Recovery::default();
+            r.set_mode(mode);
+            r.sample(Cursor::Hidden, false, t);
+            r.contact(t);
+            assert_eq!(r.sample(Cursor::Arrow, true, t), None);
+            r.sample(Cursor::Hidden, true, t);
+            r.contact(t);
+            assert_eq!(r.sample(Cursor::Arrow, true, t), Refresh);
+            r.menu(t);
+            r.sample(Cursor::Hidden, true, t);
+            r.contact(t);
+            assert_eq!(
+                r.sample(Cursor::Arrow, true, t + Duration::from_millis(500)),
+                None
+            );
+            let after = t + Duration::from_secs(3);
+            r.contact(after);
+            assert_eq!(r.sample(Cursor::Arrow, true, after), None);
+            r.sample(Cursor::Hidden, true, after);
+            r.contact(after);
+            assert_eq!(r.sample(Cursor::Arrow, true, after), Refresh);
+        }
+    }
+
+    #[test]
+    fn refresh_is_bounded_and_does_not_retry_on_a_persistent_arrow() {
+        let mut r = Recovery::default();
+        let t = Instant::now();
+        r.set_mode(Mode::Refresh(5));
+        r.sample(Cursor::Hidden, true, t);
+        r.contact(t);
+        assert_eq!(r.sample(Cursor::Suppressed, true, t), None);
+        assert_eq!(r.sample(Cursor::Arrow, true, t), Refresh);
+        assert_eq!(
+            r.sample(Cursor::Arrow, true, t + Duration::from_millis(100)),
+            None
+        );
+        assert_eq!(
+            r.sample(Cursor::Arrow, true, t + Duration::from_millis(320)),
+            None
+        );
         assert!(r.status.contains("still visible"));
-        assert!(!r.sample(Cursor::Hidden, t));
+        r.sample(Cursor::Hidden, true, t);
         r.contact(t);
-        assert!(!r.sample(Cursor::Other, t));
-        assert!(!r.sample(Cursor::Arrow, t));
-        r.sample(Cursor::Hidden, t);
-        r.contact(t);
-        assert!(!r.sample(Cursor::Arrow, t + Duration::from_secs(9)));
-        r.sample(Cursor::Hidden, t);
+        assert_eq!(
+            r.sample(Cursor::Arrow, true, t + Duration::from_secs(9)),
+            None
+        );
+        r.sample(Cursor::Hidden, true, t);
         r.contact(t);
         r.cancel();
-        assert!(!r.sample(Cursor::Arrow, t));
+        assert_eq!(r.sample(Cursor::Arrow, true, t), None);
     }
 }

@@ -267,12 +267,6 @@ export function sample() {
 export const actions = {
   ports: 'v_toggle_all_portlocks',
   star_map: 'v_starmap',
-  open_doors: 'v_open_all_doors',
-  close_doors: 'v_close_all_doors',
-  lock_doors: 'v_lock_all_doors',
-  unlock_doors: 'v_unlock_all_doors',
-  open_ports: 'v_unlock_all_ports',
-  close_ports: 'v_lock_all_ports',
   power: 'v_power_toggle',
   weapons: 'v_power_toggle_weapons',
   engines: 'v_power_toggle_thrusters',

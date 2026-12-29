@@ -12,7 +12,6 @@ import call10 from './audio/voice/boost.wav';
 import call11 from './audio/voice/shield.wav';
 import call12 from './audio/voice/missile.wav';
 import call13 from './audio/voice/hull.wav';
-import call14 from './audio/voice/gforce.wav';
 import call15 from './audio/voice/health.wav';
 import call16 from './audio/voice/oxygen.wav';
 import call17 from './audio/voice/cold.wav';
@@ -52,7 +51,6 @@ export const voice = {
   shield: call11,
   missile: call12,
   hull: call13,
-  gforce: call14,
   health: call15,
   oxygen: call16,
   cold: call17,

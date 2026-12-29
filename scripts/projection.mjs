@@ -5,6 +5,7 @@ import { chromium } from 'playwright-core';
 import { build } from 'esbuild';
 import { groundPalette, heightIndex } from '../web/landing-projection.js';
 import { FlightEffects } from '../web/flight-effects.js';
+import { BoostResponse } from '../web/boost.js';
 
 const place = (name) => ({ hierarchy: [{ display_name: 'Stanton' }, { display_name: name }] });
 assert.notEqual(groundPalette(place('Lorville')).color, groundPalette(place('New Babbage')).color);
@@ -25,6 +26,35 @@ assert(!fx.events.length, 'Power off triggered fracture');
 vehicle.shields.faces[0] = 1;
 fx.read(vehicle, null, 2, 1000, true);
 assert(!fx.events.length && !fx.active && fx.shieldPower < 1, 'Reduced motion failed');
+
+// At 20 Hz the displayed thrust should progress between packets. Duplicate
+// readings must not restart the ramp, and frame rate must not change its shape.
+const boost = new BoostResponse();
+assert.equal(boost.set(false, 0.9, 0), false);
+assert.equal(boost.set(true, 0.8, 0), true);
+const ignition = boost.sample(16);
+assert(ignition > 0 && ignition < 0.8);
+assert.equal(boost.set(true, 0.8, 50), false);
+const mid = boost.sample(66);
+assert(mid > ignition && mid < 0.8);
+const sparse = new BoostResponse();
+sparse.set(true, 0.8, 0);
+assert(Math.abs(sparse.sample(66) - mid) < 1e-8);
+boost.set(true, 0.2, 66);
+assert.equal(boost.level, mid);
+const falling = boost.sample(82);
+assert(falling < mid && falling > 0.2);
+boost.set(false, 0.8, 82);
+assert(boost.sample(101) > 0 && boost.level < falling);
+assert.equal(boost.sample(350), 0);
+boost.set(true, undefined, 400);
+assert.equal(boost.sample(401, true), 1);
+boost.set(false, 0, 402);
+assert.equal(boost.sample(403, true), 0);
+boost.set(true, 1.1, 404);
+assert.equal(boost.sample(800), 1);
+boost.set(undefined, undefined, 801);
+assert.equal(boost.level, 0, 'A missing feed must clear immediately');
 
 for (const value of [null, undefined, -1, NaN, Infinity]) assert.equal(heightIndex(value), null);
 assert.equal(heightIndex(0), 0);
@@ -113,14 +143,19 @@ try {
     holo.zoom = 0.94;
     await settle();
     const before = shot();
+    const cachedHull = geometry;
     holo.boost(false, 0.8);
     check(!holo.pending, 'Output alone activated boost');
     holo.boost(true, 0.8);
     await frame();
     check(holo.jet.visible && holo.pending && shot() !== before, 'Missing 3D exhaust');
+    const ignition = shot();
+    await frame();
+    check(shot() !== ignition, 'Plume did not advance between telemetry packets');
     holo.boost(false, 0);
     await settle();
     check(!holo.jet.visible && shot() === before, 'Exhaust failed to clear');
+    check(geometry === cachedHull, 'Exhaust redrew the ship geometry');
 
     const views = new Set();
     for (const mode of ['side', 'perspective', 'top', 'dual']) {
@@ -246,11 +281,33 @@ try {
     holo.effects(null);
     await settle();
     check(shot() === before && geometry === prior, 'Stale effects after disconnect');
+    holo.effects(v, null, [65, 203, 255], 2);
+    holo.boost(true, 0.6);
+    await frame();
+    holo.effects(v, null, [65, 203, 255], 3);
+    await frame();
+    check(!holo.jet.visible && !holo.pending, 'Boost lingered across a new session');
+    holo.boost(true, 0.75);
+    await frame();
     holo.landing('side', 8);
     await settle();
+    check(!holo.jet.visible && !holo.exhaust.target, 'Landing retained active boost');
     await holo.load('');
     await settle();
     check(!holo.landingView.ship && !holo.jet && !holo.pending, 'Stale projection on ship exit');
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(async () => {
+    const { holo } = window;
+    holo.landing(null);
+    await holo.load('example');
+    holo.boost(true, 0.6);
+    await new Promise(requestAnimationFrame);
+    if (holo.pending || !holo.jet.visible || holo.jet.material.uniforms.time.value !== 0)
+      throw Error('Reduced motion should show a steady exhaust without continuous draws');
+    holo.boost(false, 0);
+    await new Promise(requestAnimationFrame);
+    if (holo.pending || holo.jet.visible) throw Error('Reduced motion animated the exhaust release');
   });
   assert.deepEqual(errors, []);
   console.log(

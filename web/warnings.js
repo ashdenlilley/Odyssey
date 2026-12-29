@@ -67,9 +67,6 @@ export class WarningMonitor {
         boost.critical !== true && boost.reserves > 0.1,
         4000,
       );
-    const g = vehicle.flight?.instruments?.g_meter?.current;
-    if (Number.isFinite(g))
-      edge('gforce', Math.abs(g) >= thresholds.gforce, Math.abs(g) < thresholds.gforce - 1, 5000);
     return events;
   }
 }

@@ -155,11 +155,49 @@ try {
   assert.equal(await page.locator(edge).getAttribute('aria-pressed'), 'true');
   await notify('cursor_status', 'Windows arrow still visible after refresh');
   assert.match(await page.locator('#cursor-status').innerText(), /visible after refresh/i);
+  // A legacy display profile must not opt into a system-wide change.
+  const hideArrow = page.locator('[data-hide-arrow]');
+  const showPointer = page.locator('[data-release-cursor]');
+  assert.equal(await hideArrow.getAttribute('aria-pressed'), 'false');
+  assert.ok(await showPointer.isDisabled());
+  assert.match(await text('#arrow-scope'), /system-wide.*temporarily/i);
+  assert.match(await text('#arrow-release'), /Esc.*F1.*switch apps/i);
+  assert.ok(
+    await page
+      .locator('.dialog.displays')
+      .evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth),
+    'Both display columns should fit the Edge alongside a scrolling monitor list',
+  );
+  await nativeTap('[data-release-cursor]');
+  assert.deepEqual(await sent('release_cursor'), []);
+  assert.deepEqual(await sent('display_hide_arrow'), []);
+  await nativeTap('[data-hide-arrow]');
+  assert.deepEqual(await sent('display_hide_arrow'), [{ cmd: 'display_hide_arrow', enabled: true }]);
+  displays.hideArrow = true;
+  await notify('displays', displays);
+  assert.equal(await hideArrow.getAttribute('aria-pressed'), 'true');
+  assert.ok(await showPointer.isEnabled());
+  await nativeTap('[data-release-cursor]');
+  assert.deepEqual(await sent('release_cursor'), [{ cmd: 'release_cursor' }]);
+  assert.equal((await sent('display_hide_arrow')).length, 1, 'Manual release preserves the opt-in');
   await nativeTap('[data-cursor]');
   assert.deepEqual(await sent('display_cursor'), [{ cmd: 'display_cursor', enabled: false }]);
   displays.cursor = false;
   await notify('displays', displays);
   assert.equal(await page.locator('[data-cursor]').getAttribute('aria-pressed'), 'false');
+  assert.ok(await hideArrow.isDisabled());
+  await nativeTap('[data-hide-arrow]');
+  assert.equal((await sent('display_hide_arrow')).length, 1, 'Recovery off prevents guard changes');
+  await nativeTap('[data-cursor]');
+  assert.deepEqual((await sent('display_cursor')).at(-1), { cmd: 'display_cursor', enabled: true });
+  displays.cursor = true;
+  await notify('displays', displays);
+  assert.equal(await hideArrow.getAttribute('aria-pressed'), 'true');
+  await nativeTap('[data-hide-arrow]');
+  assert.deepEqual((await sent('display_hide_arrow')).at(-1), { cmd: 'display_hide_arrow', enabled: false });
+  displays.hideArrow = false;
+  await notify('displays', displays);
+  assert.ok(await showPointer.isDisabled());
   await nativeTap('[data-guard]');
   assert.deepEqual(await sent('display_mouse'), [{ cmd: 'display_mouse', enabled: true }]);
   displays.mouse = true;

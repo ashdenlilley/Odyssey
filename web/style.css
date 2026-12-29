@@ -1324,8 +1324,16 @@ button.selected,
   grid-template: repeat(3, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr));
   gap: 11px;
 }
-.quick-grid.systems button:nth-last-child(-n + 2) {
-  grid-column: span 2;
+.quick-grid.systems {
+  grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+}
+.quick-grid.systems svg {
+  width: 48px;
+  height: 48px;
+}
+#deck .switch-row .toggle-action {
+  margin-left: auto;
+  color: var(--ice);
 }
 .quick-key {
   flex-direction: column;
@@ -1536,14 +1544,40 @@ button[data-audio][aria-checked='true']::before {
 }
 
 /* Display placement and recovery */
+.dialog.displays {
+  width: 1640px;
+}
 #monitor-settings,
+#monitor-settings section,
 .monitors {
   display: grid;
   min-height: 0;
   gap: 13px;
 }
+#monitor-settings {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+#monitor-settings > p {
+  grid-column: 1/-1;
+}
+#monitor-settings section {
+  align-content: start;
+}
+#monitor-settings section + section {
+  border-left: 1px solid var(--edge);
+  padding-left: 24px;
+}
+#arrow-scope,
+#monitor-settings [role='status'] {
+  border-top: 1px solid var(--dull);
+  padding-top: 13px;
+}
+#arrow-scope strong {
+  color: var(--gold);
+}
 .monitors {
-  max-height: 295px;
+  max-height: 252px;
   overflow-y: auto;
   touch-action: pan-y;
 }

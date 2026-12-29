@@ -1,35 +1,50 @@
 import assert from 'node:assert/strict';
 import { WarningMonitor } from '../web/warnings.js';
+import { Watch } from '../web/monitor.js';
 import { sample } from '../web/data.js';
 const m = new WarningMonitor(),
   v = sample().vehicle.state;
-const read = (time, session = 1) => m.read(v, session, { hull: 30, gforce: 7 }, time);
+const read = (time, session = 1) => m.read(v, session, { hull: 30 }, time);
 const g = v.flight.instruments.g_meter;
+// Legacy preferences must not turn flight instrumentation into an alert.
+const watch = new Watch(),
+  state = {
+    frame: { vehicle: { state: v } },
+    approach: {},
+    recorder: {},
+    audioSettings: { hull: 30, gforce: 2 },
+  };
+watch.reset();
+for (const [now, load] of [18, 0, -18].entries()) {
+  g.current = load;
+  const events = m.read(v, 1, state.audioSettings, now);
+  assert.deepEqual(events, []);
+  assert.deepEqual(watch.read(state, v, [], events, now), []);
+  assert.deepEqual(watch.active, []);
+  assert.deepEqual(watch.history, []);
+}
+g.current = 1;
+m.reset();
 assert.deepEqual(read(0), []);
 v.annunciators.misl = 'MAJOR_FLASHING';
-g.current = -7;
 v.health = 0.3;
 v.shields.faces[0] = 0;
-assert.deepEqual(read(20), ['missile', 'hull', 'shield', 'gforce']);
+assert.deepEqual(read(20), ['missile', 'hull', 'shield']);
 v.annunciators.misl = 'MAJOR_ON';
 assert.deepEqual(read(20000), [], 'steady alarms do not retrigger');
 v.annunciators.misl = 'OFF';
-g.current = 6.3;
 v.health = 0.33;
 v.shields.faces[0] = 0.02;
 assert.deepEqual(read(20100), []);
-g.current = 8;
 v.health = 0.2;
 v.shields.faces[0] = 0;
 assert.deepEqual(read(20300), [], 'hysteresis');
-g.current = 1;
 v.health = 0.5;
 v.shields.faces[0] = 1;
 read(21000);
-g.current = 9;
 v.health = 0.2;
 v.shields.level = 0;
-assert.deepEqual(read(21100), ['hull', 'shield', 'gforce']);
+assert.deepEqual(read(21100), ['hull', 'shield']);
 v.annunciators.misl = 'MINOR_ON';
 assert.deepEqual(read(21150), ['missile']);
 v.annunciators.misl = 'NOMINAL';
@@ -37,7 +52,6 @@ read(21200);
 v.annunciators.misl = 'MINOR_FLASHING';
 assert.deepEqual(read(21250), [], 'cooldown');
 v.annunciators.misl = 'OFF';
-g.current = 0;
 v.health = 1;
 assert.deepEqual(read(22000, 2), [], 'no shield break on connect');
 v.shields.level = 1;
@@ -55,4 +69,4 @@ b.reserves = 0.12;
 read(56500);
 b.reserves = 0;
 assert.deepEqual(read(57000), ['boost']);
-console.log('PASS: 5 warning triggers, hysteresis, cooldown, reconnect and power-down');
+console.log('PASS: 4 warning triggers, read-only G loads, hysteresis, cooldown, reconnect and power-down');

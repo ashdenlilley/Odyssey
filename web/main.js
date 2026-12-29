@@ -27,7 +27,7 @@ import {
   audioPanel,
   bindAudio,
 } from './alerts.js';
-import { keyEditor, previewKeys } from './quick.js';
+import { keyEditor, masterButton, previewKeys } from './quick.js';
 import morphdom from 'morphdom';
 import appInfo from '../package.json' with { type: 'json' };
 import oxanium from '@fontsource-variable/oxanium/files/oxanium-latin-wght-normal.woff2';
@@ -278,6 +278,7 @@ function guidance(current, field) {
     s.sides.forEach((side) => (side.menu = false));
     $('deck').dataset.landing = String(a.active);
     for (const id of ['approach-left', 'approach-right', 'views']) $(id).hidden = !wide;
+    paint(wide ? 'readouts' : 'views', '');
     $('meters').hidden = wide;
     if (!a.active && s.flying) {
       stopFlight();
@@ -331,6 +332,8 @@ function update() {
       holo.load('');
       holo.set(null, s.tint || [87, 152, 255], null);
       paint('meters', '');
+      paint('readouts', '');
+      paint('views', '');
       paint('faces', '');
       s.charge = null;
     }
@@ -438,14 +441,14 @@ function cockpit() {
     const parts = transitPanels(s);
     paint('approach-left', parts.left);
     paint('approach-right', parts.right);
-    paint('views', parts.strip);
+    paint('views', masterButton(s) + parts.strip);
     return;
   }
   if (s.landing) {
     const parts = landing(s);
     paint('approach-left', parts.left);
     paint('approach-right', parts.right);
-    paint('views', views(s.assist.view));
+    paint('views', masterButton(s) + views(s.assist.view));
     return;
   }
   $('suggestion').hidden = !s.suggestion;
@@ -485,10 +488,7 @@ function cockpit() {
     'readouts',
     read('Velocity', Number.isFinite(speed) ? Math.round(speed / divisor) : null, unit) +
       read('Heading', compass(heading), '°') +
-      read(
-        v?.master_mode?.spooled === false ? 'Switching' : v?.master_mode?.spooled ? 'Mode ready' : 'Mode',
-        v?.master_mode?.mode === 'NAVIGATION' ? 'NAV' : v?.master_mode?.mode,
-      ) +
+      (s.station === 'ship' ? masterButton(s) : '<div></div>') +
       read('G-force', i?.g_meter?.current?.toFixed(1), 'G'),
   );
   paint(
@@ -803,6 +803,8 @@ document.addEventListener('click', (e) => {
     side = s.sides[container?.id === 'left' ? 0 : 1];
   if (b.closest('#key-editor,.alert-row')) return;
   if ('cursor' in d) return send('display_cursor', { enabled: s.displays.cursor === false });
+  if ('hideArrow' in d) return send('display_hide_arrow', { enabled: s.displays.hideArrow !== true });
+  if ('releaseCursor' in d) return send('release_cursor');
   if ('guard' in d) return send('display_mouse', { enabled: !s.displays.mouse });
   if ('pin' in d) return send('pin_display', { id: d.pin });
   if ('rescan' in d) return send('displays');
@@ -905,9 +907,27 @@ document.addEventListener('click', (e) => {
   if (d.quick) {
     const held = d.quick === 'ping' && ping?.target === b && ping.session === s.session ? ping.ms : 0;
     ping = null;
-    if (s.demo && s.landing && ['gear', 'lights', 'vtol'].includes(d.quick)) {
+    if (
+      s.demo &&
+      ((s.landing && ['gear', 'lights', 'vtol'].includes(d.quick)) ||
+        (s.frame.vehicle?.state?.doors && ['doors', 'lock'].includes(d.quick)))
+    ) {
       demoToggle(s.frame, d.quick);
       return update();
+    }
+    if (d.quick === 'master_mode') {
+      if (
+        !['ship', 'gunner'].includes(s.station) ||
+        s.frame.vehicle?.state?.master_mode?.spooled === false ||
+        feedback.pending.has('master_mode')
+      )
+        return;
+      if (s.demo) {
+        const state = s.frame.vehicle?.state;
+        if (!state) return notice('Demo · No vehicle mode in this seat');
+        state.master_mode = { mode: state.master_mode?.mode === 'SCM' ? 'NAVIGATION' : 'SCM', spooled: true };
+        return update();
+      }
     }
     if (s.demo && s.station === 'ship' && ['noise', 'countermeasures'].includes(d.quick))
       return combatUI.deploy(d.quick === 'noise' ? 'NOISE' : 'DECOY', 1, true);
@@ -987,6 +1007,7 @@ document.addEventListener('click', (e) => {
     container.querySelectorAll('.scroll').forEach((el) => (el.scrollTop = el.scrollLeft = 0));
   if (d.toggle) {
     if (!s.demo) return trigger(d.toggle);
+    if (d.toggle === 'ports') return notice('Demo · Item port toggle');
     demoToggle(s.frame, d.toggle);
   }
   if (d.action) return trigger(d.action);
@@ -1111,7 +1132,11 @@ window.odyssey = (event, data) => {
       sdkStatus: data.sdkStatus,
       session,
       frame,
-      api: connected ? (data.actions ?? (changed ? [] : s.api)) : [],
+      api: connected
+        ? (data.actions?.filter(
+            ({ name }) => !/^v_(?:open|close|lock|unlock)_all_(?:doors|ports)$/.test(name),
+          ) ?? (changed ? [] : s.api))
+        : [],
       status: data.status,
       message: data.message,
     });

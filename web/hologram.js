@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { ShieldGlass, ShipProfile } from './shields.js';
-import { Boost, nozzles } from './boost.js';
+import { Boost, BoostResponse, nozzles } from './boost.js';
 import { LandingProjection } from './landing-projection.js';
 import { Countermeasures } from './countermeasures.js';
 import { Heading } from './heading.js';
@@ -270,10 +270,13 @@ export class Hologram {
   constructor(canvas, message) {
     this.canvas = canvas;
     this.heading = new Heading();
-    this.thrust = 0;
+    this.exhaust = new BoostResponse();
     this.jetTint = new T.Vector3(0.04, 0.48, 1);
     this.feedback = new FlightEffects();
     this.reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    this.reduced.addEventListener('change', () => {
+      if (this.jet && (this.exhaust.target || this.exhaust.level)) this.refresh();
+    });
     this.message = message;
     // Long lens keeps proportions legible while separating near and far glass.
     this.camera = new T.PerspectiveCamera(
@@ -335,6 +338,7 @@ export class Hologram {
   async load(id, empty = 'No matching ship model') {
     if (this.id === id && id) return;
     this.id = id;
+    this.exhaust.clear();
     // Restore defaults synchronously. A saved pose or touch while a large
     // GLB is in flight must survive to the first frame of that ship.
     this.restorePose();
@@ -389,7 +393,7 @@ export class Hologram {
       this.ship = ship;
       this.scene.add(this.ship);
       this.pointLayer = hullPoints(ship, this.shader.uniforms.hue);
-      this.jet = new Boost(profile.nozzles, this.jetTint);
+      this.jet = new Boost(profile.nozzles, this.jetTint, this.buffer.depthTexture);
       this.pass.add(this.pointLayer, this.jet);
       this.pose = null;
       this.message.textContent = '';
@@ -424,6 +428,8 @@ export class Hologram {
       this.resizeTarget(WIDTH, HEIGHT);
       this.pose = null;
     } else {
+      this.exhaust.clear();
+      if (this.jet) this.jet.visible = false;
       this.landingView ??= new LandingProjection();
       if (
         !this.landingView.request(mode, heightMeters, performance.now(), this.reduced.matches, location) &&
@@ -473,6 +479,7 @@ export class Hologram {
   }
   effects(vehicle, feedback, theme, session) {
     if (!this.shader) return;
+    const scope = this.feedback.id;
     const changed = this.feedback.read(
       vehicle,
       feedback,
@@ -480,14 +487,13 @@ export class Hologram {
       performance.now(),
       this.reduced.matches || !!this.landingMode,
     );
+    const cleared = (!vehicle || this.feedback.id !== scope) && this.exhaust.clear();
     if (Array.isArray(theme)) this.jetTint.fromArray(theme).multiplyScalar(1 / 255);
-    if (changed && !this.landingMode) this.refresh();
+    if ((changed || cleared) && !this.landingMode) this.refresh();
   }
   boost(engaged, output) {
-    const level = engaged === true ? (Number.isFinite(output) ? T.MathUtils.clamp(output, 0, 1) : 1) : 0;
-    if (this.thrust === level) return;
-    this.thrust = level;
-    if (!this.landingMode && this.ship) this.refresh();
+    if (!this.landingMode && this.exhaust.set(engaged, output, performance.now()) && this.ship)
+      this.refresh();
   }
   deploy(kind) {
     if (
@@ -541,12 +547,7 @@ export class Hologram {
       this.glass.labels(yaw, Math.sin(tilt) < 0);
       const copies = document.querySelectorAll('.echo');
       const newCopy = Array.from(copies).some((c) => c.projection !== this.pose);
-      const boost = this.jet && this.thrust > 0 && !this.reduced.matches;
-      if (this.jet) {
-        this.jet.visible = this.thrust > 0;
-        this.jet.material.uniforms.thrust.value = this.thrust;
-        this.jet.material.uniforms.time.value = boost ? now / 1000 : 0;
-      }
+      const boost = this.jet?.update(this.exhaust, now, this.reduced.matches);
       const reacting = this.feedback.apply(
         now,
         this.shader.uniforms,
@@ -594,7 +595,7 @@ export class Hologram {
       !moved &&
       !burst &&
       !prev.burst &&
-      prev.thrust === this.thrust &&
+      prev.thrust === this.exhaust.level &&
       prev.energy === this.feedback.energy &&
       prev.shieldPower === this.feedback.shieldPower &&
       prev.tint === this.tint &&
@@ -639,7 +640,7 @@ export class Hologram {
       burst,
       energy: this.feedback.energy,
       shieldPower: this.feedback.shieldPower,
-      thrust: this.thrust,
+      thrust: this.exhaust.level,
       tint: this.tint,
       glass: this.glass.key,
     };
