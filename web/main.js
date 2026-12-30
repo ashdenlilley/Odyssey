@@ -19,6 +19,7 @@ import { compass } from './instruments.js';
 import { signals } from './signals.js';
 import logo from '../assets/odyssey.svg';
 import { touchBridge } from './touch.js';
+import { guardWheel } from './wheel.js';
 import { createIndustry } from './industry.js';
 import { Pilot } from './pilot.js';
 import { station, preview, away, performancePanel, shortcuts } from './stations.js';
@@ -138,6 +139,7 @@ function notice(msg) {
   noticeTimer = setTimeout(() => ($('toast').hidden = true), 2800);
 }
 const touch = touchBridge(s, notice);
+guardWheel();
 const pilot = new Pilot($('pilot'), notice);
 const holo = new Hologram($('gl'), $('model-message'));
 const combatUI = combat(holo, $('threat'), $('flash'));

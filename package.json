@@ -7,7 +7,7 @@
     "icons": "node scripts/icons.mjs",
     "preview": "npm run build && node scripts/preview.mjs",
     "check": "node scripts/warnings.mjs && node scripts/heading.mjs && node scripts/palettes.mjs && node scripts/approach.mjs && node scripts/recorder.mjs && node scripts/trade.mjs && node scripts/mining.mjs",
-    "test": "npm run build && npm run check && node scripts/test.mjs && node scripts/stations.mjs && node scripts/edge.mjs && node scripts/showcase.mjs && node scripts/instruments.mjs && node scripts/switches.mjs && node scripts/power.mjs && node scripts/toggles.mjs && node scripts/master-mode.mjs && node scripts/hologram.mjs && node scripts/anatomy.mjs && node scripts/update40.mjs && node scripts/projection.mjs && node scripts/systems.mjs && node scripts/landing.mjs && node scripts/replay.mjs && node scripts/update60.mjs && node scripts/industry.mjs",
+    "test": "npm run build && npm run check && node scripts/test.mjs && node scripts/stations.mjs && node scripts/edge.mjs && node scripts/wheel.mjs && node scripts/showcase.mjs && node scripts/instruments.mjs && node scripts/switches.mjs && node scripts/power.mjs && node scripts/toggles.mjs && node scripts/master-mode.mjs && node scripts/hologram.mjs && node scripts/anatomy.mjs && node scripts/update40.mjs && node scripts/projection.mjs && node scripts/systems.mjs && node scripts/landing.mjs && node scripts/replay.mjs && node scripts/update60.mjs && node scripts/industry.mjs",
     "motion": "npm run build && node scripts/motion.mjs && node scripts/flight-motion.mjs && node scripts/industry-motion.mjs",
     "render": "npm run build && node scripts/render.mjs",
     "clearance": "node scripts/clearance.mjs",
