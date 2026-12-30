@@ -2,7 +2,7 @@
 
 **Windows** is the default touch source. Edge Direct gives Odyssey exclusive access to the Edge’s USB touch controller while it is testing or connected. Windows and every other app lose touch from that controller until Odyssey releases it. The display still shows video. Keep a physical mouse and keyboard available.
 
-This is experimental. A physical Edge and Star Citizen have not been tested together for this build. Only the expected `27C0:0859` controller and digitiser layout are supported. A matching USB ID alone does not identify your monitor.
+This is experimental. No Edge Direct result with a physical Edge and Star Citizen is recorded for this build. Only the expected `27C0:0859` controller and digitiser layout are supported. A matching USB ID alone does not identify your monitor.
 
 ## 1. Install the USB service once
 

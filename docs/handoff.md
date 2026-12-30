@@ -1,25 +1,24 @@
 # Odyssey maintainer handoff
 
-Snapshot taken 30 December 2026. Odyssey is a Windows x64 companion for Star Citizen Alpha 5.0 on a 2560 × 720 Corsair Xeneon Edge. The [README](../README.md) covers installation and daily use. This file records the development state and outstanding checks.
+Snapshot taken 31 December 2026. Odyssey is a Windows x64 companion for Star Citizen Alpha 5.0 on a 2560 × 720 Corsair Xeneon Edge. The [README](../README.md) covers installation and daily use. This file records the development state and outstanding checks.
 
 ## Which build to start from
 
-**Use the `release/0.7.1` branch, or `main` once it contains that branch.** Two earlier commits are titled `0.7.0`, so that version alone cannot identify the weapon fix. 0.7.1 includes it.
+**Use `main`.** It contains the published 0.7.1 code. Two earlier commits are titled `0.7.0`, so that version alone cannot identify the weapon fix. 0.7.1 includes it.
 
 | Revision | Contents | Distribution at handoff |
 | --- | --- | --- |
 | `1fb9699`, tag `0.7.0` | Industry, including Mining, Market, Cargo, Routes and crafting | [GitHub release](https://github.com/ashdenlilley/Odyssey/releases/tag/0.7.0) with the original Windows installer |
 | `d0bc81f` | Adds local weapon names, sizes and corrected readiness grouping | Local Windows installer and ZIP with `Weapon-Names` in the filename. Both still report 0.7.0 |
-| `release/0.7.1` | Adds the [mouse wheel guard](controls.md#mouse-wheel), turns off browser shortcuts such as F5 on Windows and has its own version | Branch on GitHub. Local Windows installer and ZIP named `Odyssey-0.7.1-Windows-x64`. Not tagged or published at this snapshot |
+| `a8a1fc8`, tag `0.7.1` | Adds the [mouse wheel guard](controls.md#mouse-wheel), turns off browser shortcuts such as F5 on Windows and has its own version | [GitHub release](https://github.com/ashdenlilley/Odyssey/releases/tag/0.7.1) with the Windows installer. The matching ZIP is local only |
 
-The original installer SHA-256 starts with `7a24e49abfd2`. The local weapon fix installer starts with `6c1a4dd68a61`. These identify the existing files only. The 0.7.1 files have `.sha256` files beside them. Build outputs in `dist/` are ignored. Check `git log -5 --oneline --decorate` and `git diff --stat 0.7.0..HEAD` in a Git checkout for subsequent changes.
+The original 0.7.0 installer SHA-256 starts with `7a24e49abfd2`. The local weapon fix installer starts with `6c1a4dd68a61` and the published 0.7.1 installer with `e255dc214626`. These identify the existing files only. Build outputs in `dist/` are ignored. Check `git log -5 --oneline --decorate` and `git diff --stat 0.7.1..HEAD` in a Git checkout for subsequent changes.
 
 ## Next work in priority order
 
-1. **Verify the 0.7.1 fixes on Windows.** Follow the [mouse wheel and F5 checks](validation-0.7.1.md#checks-still-needed-on-windows). For the weapon names, open Weapon Config. There, four ready `HRST_LaserScatterGun_S2_<id>` instances should show four separate Dominance-2 Scattergun rows, size S2. With a ship model loaded, expect one `DOM-2 4/4` hologram marker. If one gun loses power, its row should show Off and the count should fall to `3/4`. Check a mixed loadout and the names of the turret's own guns at a gunner station.
+1. **Confirm the weapon names in game.** The owner has [confirmed the mouse wheel and F5 fixes](validation-0.7.1.md#windows-pc-check), with [a few steps](validation-0.7.1.md#checks-still-needed-on-windows) still to check. For the weapon names, open Weapon Config. There, four ready `HRST_LaserScatterGun_S2_<id>` instances should show four separate Dominance-2 Scattergun rows, size S2. With a ship model loaded, expect one `DOM-2 4/4` hologram marker. If one gun loses power, its row should show Off and the count should fall to `3/4`. Check a mixed loadout and the names of the turret's own guns at a gunner station.
 2. **Run the rest of the [Windows checklist](validation-0.7.0.md#checks-still-needed-on-windows).** Cover setup and upgrade, retained profiles and models, Edge Direct with the game focused, warning visibility, Industry offline recovery and frame pacing. Ordinary Windows touch is the default. [Edge Direct](edge-direct.md) remains opt-in and requires a physical mouse for recovery.
-3. **Publish 0.7.1.** The version, documentation and local packages are ready. After the Windows checks, merge the branch, tag `0.7.1` and create the GitHub release. The public download is still the original 0.7.0. The manual `.github/workflows/windows.yml` workflow creates an MSVC artifact and tests the installer. It [passed for this branch](validation-0.7.1.md#windows-build-check). Release publication is separate.
-4. **Calibrate mining in game.** Compare scan mass, actual SCU, fracture results, gear modifiers, work orders and sale proceeds against the [recorded assumptions](industry-data.md). Some community data dates from 4.10.3. The current recovery and fracture recommendations are estimates.
+3. **Calibrate mining in game.** Compare scan mass, actual SCU, fracture results, gear modifiers, work orders and sale proceeds against the [recorded assumptions](industry-data.md). Some community data dates from 4.10.3. The current recovery and fracture recommendations are estimates.
 
 ## First run from source
 
@@ -48,6 +47,8 @@ Rust embeds `web/bundle.js`. It is generated and ignored. Rebuild the web assets
 The [validation log](validation-0.7.1.md) separates simulated results from physical checks. The browser suite passes with an empty model directory. Full `npm run motion` needs hardware WebGL 2 and local `anvl_arrow.glb`, `orig_600i.glb` and `rsi_polaris.glb`. Point `ODYSSEY_MODELS` at the local collection. Keep models, profiles, passphrases, live telemetry captures, market caches and local build folders out of handoff archives.
 
 The local Windows packages were cross-compiled on a Mac with `x86_64-pc-windows-gnullvm`. That Mac keeps its compiler in the ignored `target/llvm` folder, so `cargo clean` would delete it. Use the rustup toolchain there. The Homebrew one has no Windows target. Set `LC_ALL=en_US.UTF-8` before building the installer, because `makensis` crashes on a Mac without a UTF-8 locale.
+
+The manual `.github/workflows/windows.yml` workflow creates an MSVC artifact and tests its own installer. It [passed for 0.7.1](validation-0.7.1.md#windows-build-check). Publication is a separate manual step. Merge to `main`, tag the commit that the packages were built from and attach the tested Setup file to a GitHub release.
 
 ## Where changes belong
 
