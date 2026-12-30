@@ -1,4 +1,4 @@
-ODYSSEY 0.7.0   /   USER PROFILE
+ODYSSEY 0.7.1   /   USER PROFILE
 
 Run Odyssey once, then use Open profile.cmd. You can also press Win+R
 and open %LOCALAPPDATA%\Odyssey.

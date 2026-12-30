@@ -4,20 +4,21 @@ Snapshot taken 30 December 2026. Odyssey is a Windows x64 companion for Star Cit
 
 ## Which build to start from
 
-**Use `main` containing `d0bc81f` or a later descendant.** Two commits are titled `0.7.0`. The version string alone cannot identify the weapon fix.
+**Use the `release/0.7.1` branch, or `main` once it contains that branch.** Two earlier commits are titled `0.7.0`, so that version alone cannot identify the weapon fix. 0.7.1 includes it.
 
 | Revision | Contents | Distribution at handoff |
 | --- | --- | --- |
 | `1fb9699`, tag `0.7.0` | Industry, including Mining, Market, Cargo, Routes and crafting | [GitHub release](https://github.com/ashdenlilley/Odyssey/releases/tag/0.7.0) with the original Windows installer |
-| `d0bc81f` | Adds local weapon names, sizes and corrected readiness grouping | Source on `main`. The separately built Windows installer and ZIP have `Weapon-Names` in the filename and still report 0.7.0 |
+| `d0bc81f` | Adds local weapon names, sizes and corrected readiness grouping | Local Windows installer and ZIP with `Weapon-Names` in the filename. Both still report 0.7.0 |
+| `release/0.7.1` | Adds the [mouse wheel guard](controls.md#mouse-wheel), turns off browser shortcuts such as F5 on Windows and has its own version | Local Windows installer and ZIP named `Odyssey-0.7.1-Windows-x64`. Not tagged or published at this snapshot |
 
-The original installer SHA-256 starts with `7a24e49abfd2`. The local weapon fix installer starts with `6c1a4dd68a61`. These identify the existing files only. Build outputs in `dist/` are ignored. Check `git log -5 --oneline --decorate` and `git diff --stat 0.7.0..HEAD` in a Git checkout for subsequent changes.
+The original installer SHA-256 starts with `7a24e49abfd2`. The local weapon fix installer starts with `6c1a4dd68a61`. These identify the existing files only. The 0.7.1 files have `.sha256` files beside them. Build outputs in `dist/` are ignored. Check `git log -5 --oneline --decorate` and `git diff --stat 0.7.0..HEAD` in a Git checkout for subsequent changes.
 
 ## Next work in priority order
 
-1. **Verify the fix on Windows.** In Weapon Config, four ready `HRST_LaserScatterGun_S2_<id>` instances should show four separate Dominance-2 Scattergun rows, size S2. With a ship model loaded, expect one `DOM-2 4/4` hologram marker. If one gun loses power, its row should show Off and the count should fall to `3/4`. Check a mixed loadout and the names of the turret's own guns at a gunner station.
-2. **Run the [Windows checklist](validation-0.7.0.md#checks-still-needed-on-windows).** Cover setup and upgrade, retained profiles and models, Edge Direct with the game focused, warning visibility, Industry offline recovery and frame pacing. Ordinary Windows touch is the default. [Edge Direct](edge-direct.md) remains opt-in and requires a physical mouse for recovery.
-3. **Decide how to distribute the fix.** A new patch release such as `0.7.1` would distinguish it from the existing download. This is a suggestion. The version, tag and release are unchanged. For a release, align both manifests and lockfiles, update documentation and profile instructions, then build from the chosen commit. The manual `.github/workflows/windows.yml` workflow creates an MSVC artifact and tests the installer. Release publication is separate.
+1. **Verify the 0.7.1 fixes on Windows.** Follow the [mouse wheel and F5 checks](validation-0.7.1.md#checks-still-needed-on-windows). For the weapon names, open Weapon Config. There, four ready `HRST_LaserScatterGun_S2_<id>` instances should show four separate Dominance-2 Scattergun rows, size S2. With a ship model loaded, expect one `DOM-2 4/4` hologram marker. If one gun loses power, its row should show Off and the count should fall to `3/4`. Check a mixed loadout and the names of the turret's own guns at a gunner station.
+2. **Run the rest of the [Windows checklist](validation-0.7.0.md#checks-still-needed-on-windows).** Cover setup and upgrade, retained profiles and models, Edge Direct with the game focused, warning visibility, Industry offline recovery and frame pacing. Ordinary Windows touch is the default. [Edge Direct](edge-direct.md) remains opt-in and requires a physical mouse for recovery.
+3. **Publish 0.7.1.** The version, documentation and local packages are ready. After the Windows checks, merge the branch, tag `0.7.1` and create the GitHub release. The public download is still the original 0.7.0. The manual `.github/workflows/windows.yml` workflow creates an MSVC artifact and tests the installer. It had not run on GitHub at this snapshot. Release publication is separate.
 4. **Calibrate mining in game.** Compare scan mass, actual SCU, fracture results, gear modifiers, work orders and sale proceeds against the [recorded assumptions](industry-data.md). Some community data dates from 4.10.3. The current recovery and fracture recommendations are estimates.
 
 ## First run from source
@@ -42,13 +43,16 @@ Rust embeds `web/bundle.js`. It is generated and ignored. Rebuild the web assets
 | Telemetry and synchronisation | `cargo test --locked telemetry::`, `cargo test --locked industry::` and `node scripts/industry-motion.mjs` |
 | Optional public UEX check | `cargo test --locked industry::tests::live_uex -- --ignored --nocapture` uses a mock SDK and real HTTPS |
 | Edge Direct | `node scripts/edge.mjs` and the two `scripts/test-edge-*.ps1` fixtures |
+| Mouse wheel | `node scripts/wheel.mjs` |
 
-The [validation log](validation-0.7.0.md) separates simulated results from physical checks. The browser suite passes with an empty model directory. Full `npm run motion` needs hardware WebGL 2 and local `anvl_arrow.glb`, `orig_600i.glb` and `rsi_polaris.glb`. Point `ODYSSEY_MODELS` at the local collection. Keep models, profiles, passphrases, live telemetry captures, market caches and local build folders out of handoff archives.
+The [validation log](validation-0.7.1.md) separates simulated results from physical checks. The browser suite passes with an empty model directory. Full `npm run motion` needs hardware WebGL 2 and local `anvl_arrow.glb`, `orig_600i.glb` and `rsi_polaris.glb`. Point `ODYSSEY_MODELS` at the local collection. Keep models, profiles, passphrases, live telemetry captures, market caches and local build folders out of handoff archives.
+
+The local Windows packages were cross-compiled on a Mac with `x86_64-pc-windows-gnullvm`. That Mac keeps its compiler in the ignored `target/llvm` folder, so `cargo clean` would delete it. Use the rustup toolchain there. The Homebrew one has no Windows target. Set `LC_ALL=en_US.UTF-8` before building the installer, because `makensis` crashes on a Mac without a UTF-8 locale.
 
 ## Where changes belong
 
 - **Host and telemetry.** `src/main.rs` serves embedded assets and exchanges events with `window.odyssey` in `web/main.js`. `src/telemetry/frame.rs` selects SDK fields. `src/telemetry/mod.rs` coalesces updates and guards against stale sessions. `src/controls.rs` handles Windows input. Live actions require deliberate user input. See [telemetry](telemetry.md) and [controls](controls.md).
-- **Display and touch.** `web/layouts.js`, `web/panels.js` and `web/stations.js` handle page and station state. `web/hologram.js` owns ship pose. `web/touch.js` handles contacts. Opening Industry keeps the cockpit mounted, isolates its controls and preserves critical warnings. Industry keys edit local values only.
+- **Display and touch.** `web/layouts.js`, `web/panels.js` and `web/stations.js` handle page and station state. `web/hologram.js` owns ship pose. `web/touch.js` handles contacts. `web/wheel.js` ignores the mouse wheel until a left click. Opening Industry keeps the cockpit mounted, isolates its controls and preserves critical warnings. Industry keys edit local values only.
 - **Weapons.** `web/systems.js` resolves the display name and groups markers by class. Preserve the original SDK records and per-gun order. The [weapon reference](telemetry.md#weapon-names) includes 178 gun and 19 mining laser classes. Unknown classes use a readable fallback.
 - **Industry.** `src/industry/` performs the public UEX requests and retains the last valid snapshot per feed. Game telemetry stays local. `web/industry.js` coordinates the UI. `web/market.js`, `web/manifest.js`, `web/routes.js` and `web/mining.js` implement the calculations. Preserve separate raw and refined prices, exact qualities and limited-evidence handling. Cargo lasts one session. See the [Industry guide](industry.md).
 - **Reference updates.** The checkout includes the catalogue and compiled data. Ordinary builds need no private exports. To refresh bundled data, follow the [mining compiler notes](industry-data.md#refreshing-the-bundled-reference) and [weapon import instructions](telemetry.md#weapon-names). Retain the source credits and [third-party notices](../licenses/README.md).

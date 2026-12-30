@@ -1,4 +1,4 @@
-# Industry · Odyssey 0.7.0
+# Industry · Odyssey 0.7.1
 
 Tap **IND** beside **LAND** in the cockpit, or on the toolbar when on foot. Tap **Exit** once to return. The cockpit continues receiving telemetry and showing critical warnings while Industry is open. All Industry buttons work locally, including the touch keyboard and decimal pad. They cannot send keys or SDK commands to the game.
 

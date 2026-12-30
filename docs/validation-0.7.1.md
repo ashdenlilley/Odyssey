@@ -1,0 +1,41 @@
+# Odyssey 0.7.1 verification
+
+This patch fixes three problems found after the 0.7.0 release. The [0.7.0 report](validation-0.7.0.md) still covers Industry, the weapon-name fix and synchronisation. Tests ran on an Apple M4 Pro with Chrome 159 at 2560 × 720. Windows x64 was cross-compiled on macOS. The Windows installer and executable are unsigned. No Windows PC, Xeneon Edge or running game was available.
+
+## Changes
+
+| Change | Evidence | Limits |
+| --- | --- | --- |
+| **Mouse wheel.** `web/wheel.js` ignores the wheel and its button until a left click in Odyssey. A touch, an Edge Direct contact or a switch to another window ends that. | `scripts/wheel.mjs` covers each case. It fails without the guard and when any one part of it is removed. On the 0.7.0 page, rolling the wheel scrolled an MFD list and zoomed the ship. Pressing it while moving sideways changed an MFD page. In Chrome with another window in front, the old page scrolled 240 px and the new one did not move. Left drags still change pages and the wheel sent no game commands. | How Windows routes the wheel during play was not observed. Auto-scroll from a wheel press could not be reproduced on the Mac. The test confirms that the press is cancelled. **Operator layouts** set to **Auto** still swaps pages when the game reports a new operator mode. |
+| **Browser shortcuts.** The Windows app turns off WebView2's own shortcuts, including F5 and Ctrl+R. | The setting compiles and lints for Windows x64. In a simulated reload on 0.7.0, a live ship was replaced by Demo values because the app does not reconnect when the page starts again. | The shortcut and the fix have not been tried in WebView2. |
+| **Weapon names.** First built after the 0.7.0 tag. This release gives the fix its own version. | See the [0.7.0 report](validation-0.7.0.md#weapon-name-fix-after-the-070-tag). `scripts/systems.mjs` and `scripts/stations.mjs` passed again. | Live cockpit and turret confirmation remains open. |
+
+## Automated checks
+
+- All 19 browser scripts passed with the local ship models and again with an empty model folder. `npm run check` passed.
+- All 67 default Rust tests passed. Formatting and Clippy with warnings denied passed for the host and Windows x64.
+- The optional live UEX test and the two Edge Direct PowerShell fixtures were not repeated. Their code is unchanged since 0.7.0.
+- The Windows installer and ZIP passed extraction and checksum checks. Their app files match the build, and neither contains ship models, credentials or saved data.
+
+## Responsiveness
+
+The three motion scripts ran after the other checks had finished. All seven ship, pilot and LAND scenes averaged 60 browser frames per second with no missed 60 Hz frame. Combat, quantum transit and approach also averaged 60. Repeated packets caused no extra drawing.
+
+The Industry comparison used the same synthetic feed as the 0.7.0 report. All measurements below are in milliseconds at the 95th percentile.
+
+| View | Refresh | Dispatch delay | Handler time | Animation interval |
+| --- | --- | ---: | ---: | ---: |
+| Cockpit | Idle | 1.5 | 1.1 | 17.9 |
+| Cockpit | Active | 2.0 | 1.2 | 17.4 |
+| Industry | Idle | 1.5 | 1.1 | 17.5 |
+| Industry | Active | 1.9 | 1.0 | 17.5 |
+
+The longest dispatch delay was 2.2 ms. These results do not establish performance on the target Windows PC while playing.
+
+## Checks still needed on Windows
+
+1. **Mouse wheel.** Set **Operator layouts** to **Suggest** or **Off**. Tap an MFD, click back into the game and fly somewhere safe. Roll the wheel, then press it while moving the mouse. Both MFD pages, their lists and the ship zoom should stay as they were. Click Odyssey with the left mouse button and check that the wheel scrolls a list and zooms the ship. Tap the Edge and check that it stops again. Repeat with Edge Direct.
+2. **F5.** While parked with live telemetry, tap Odyssey and press F5, then Ctrl+R. The link should stay **LIVE** and any Industry cargo should remain. Check that Escape, F11 with the display unlocked, pasting the passphrase and recording F5 as a shortcut still work.
+3. **Weapon names.** Follow the [first item in the handoff](handoff.md#next-work-in-priority-order).
+4. **Upgrade.** Install 0.7.1 over 0.7.0. Settings should show 0.7.1. Confirm that the profile, shortcuts, display pin and ship models remain.
+5. Complete the [0.7.0 checks](validation-0.7.0.md#checks-still-needed-on-windows). No results are recorded for them yet.

@@ -2,7 +2,7 @@
 
 Tap either MFD title and select **QCK**. Both displays share one set of bindings. On foot, in EVA or at a turret, tap **QCK** on the top bar for the available station shortcuts. The [5.0 binding table](bindings.md) lists the default keys and the corresponding telemetry actions.
 
-Odyssey 0.7.0 starts with **Windows** handling ordinary touch. For direct input from a pinned Xeneon Edge, see [Edge Direct (Beta)](#edge-direct-beta). Touch source selection is independent of the two ways Odyssey sends game commands.
+Odyssey 0.7.1 starts with **Windows** handling ordinary touch. For direct input from a pinned Xeneon Edge, see [Edge Direct (Beta)](#edge-direct-beta). Touch source selection is independent of the two ways Odyssey sends game commands.
 
 - **Keyboard shortcuts** start on for new Windows profiles. Star Citizen must be the foreground app. The macOS build can edit and preview the profile.
 - **SDK actions** start on in Odyssey when the game advertises commands. Enable **Game Telemetry Actions** in Star Citizen. Odyssey remembers your choice in the connection panel.
@@ -157,6 +157,10 @@ Each binding accepts one main key with optional modifiers separated by `+`. Keys
 
 Use one modifier from each family. Alt with Tab, Enter, Space, Delete or F4 is blocked. Punctuation follows [Windows virtual-key codes](https://learn.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes) and can vary by keyboard layout. Use `Shift+Equal` for a plus on a US keyboard.
 
+## Mouse wheel
+
+Windows can send the wheel to Odyssey while Star Citizen is in front, for example when a tap has left the pointer on the Edge. Odyssey ignores the wheel and its button until you click the app with the left mouse button. The wheel then scrolls lists and zooms the ship. Touching the display or switching to another window turns it off again. **Operator layouts** set to **Auto** can still swap pages when a wheel press changes your operator mode in the game.
+
 ## Enforce display
 
 With Windows set to Extend, choose **Settings → Enforce display** and tap the Edge at 2560 × 720. The saved monitor identity is independent of desktop position. Odyssey covers the monitor above ordinary windows. [Windows controls window order](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowpos), so system prompts and other topmost windows can still appear. To move the window or use F11, choose **Unlock display**.
@@ -172,7 +176,7 @@ For one launch without a pin or direct touch, close Odyssey and open **Start →
 1. Close Odyssey and follow the [USB service and device setup guide](edge-direct.md). If you installed the optional service during Windows Setup, start with **Start → Odyssey → Set up Edge Direct (Beta)**. Select **S**, identify the Edge and confirm its bus ID separately. Record that ID for removal.
 2. Launch Odyssey normally. Pin the Edge, then open **Settings → Touch input**. Click **Test Edge Direct**. Check the preview dots follow one and two fingers. The 30-second preview only draws contacts.
 3. Lift all fingers and click **Keep Edge Direct** with the mouse to save the display and USB bus. Closing the panel or letting the trial expire cancels the test. Tap the grid again after saving. **Edge Direct active** confirms a direct contact on this connection. The Settings gear shows a green dot. The telemetry indicator tracks game data separately.
-4. With the ship parked and Star Citizen in front, switch pages, scroll a list and rotate the hologram. Check steering and the menus before trying a live command. See [the beta hardware checks](validation-0.7.0.md).
+4. With the ship parked and Star Citizen in front, switch pages, scroll a list and rotate the hologram. Check steering and the menus before trying a live command. See [the beta hardware checks](validation-0.7.1.md).
 
 **If direct touch stops working**, switch to Odyssey with Alt+Tab. Use the mouse to check the pinned display, USB cable and saved bus ID. Retry the connection or select **Windows** to release touch. Closing Odyssey also releases the touchscreen but retains your saved preference.
 

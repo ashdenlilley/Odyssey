@@ -27,5 +27,5 @@
     "playwright-core": "^1.66.1",
     "prettier": "^3.10.3"
   },
-  "version": "0.7.0"
+  "version": "0.7.1"
 }
