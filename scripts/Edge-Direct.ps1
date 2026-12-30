@@ -42,10 +42,37 @@ $usbipd = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'usbipd-win\u
 $edgeId = '^USB\\VID_27C0&PID_0859\\[^\\|]+$'
 $ruleName = "Odyssey.EdgeDirect.$BusId"
 $ruleLabel = "Odyssey Edge Direct ($BusId)"
-$marker = 'Odyssey Edge Direct v1'
 # Exclude 127.0.0.1 and ::1 from the block. A separate allow rule cannot
 # override a Windows Firewall block. The remaining IPv6 address :: is unspecified.
 $remoteRanges = @('0.0.0.0-127.0.0.0', '127.0.0.2-255.255.255.255', '::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff')
+
+# MS-FASP FW_RULE forbids pipes in wszDescription. Both the initial block
+# and the final binding must use the same reversible, firewall-safe format.
+function Get-OdysseyRuleDescription {
+    param([string] $DeviceId, [string] $Binding)
+    if ($DeviceId -notmatch $edgeId -or $DeviceId -match '[\r\n]| / ') {
+        throw 'Invalid Edge device identifier. No firewall change made.'
+    }
+    if ($Binding -ne 'pending') { $Binding = ([guid]$Binding).ToString('D') }
+    "Odyssey Edge Direct v2 / $DeviceId / $Binding"
+}
+
+function Read-OdysseyRuleDescription {
+    param([string] $Text)
+    # Accept the previous format only for removing a pre-existing rule.
+    if ($Text.StartsWith('Odyssey Edge Direct v1|')) {
+        $fields = @($Text -split '\|')
+    } elseif ($Text.StartsWith('Odyssey Edge Direct v2 / ')) {
+        $fields = @($Text -split ' / ')
+    } else {
+        throw 'Unrecognised Odyssey rule. No changes made.'
+    }
+    if ($fields.Count -ne 3 -or $fields[1] -notmatch $edgeId -or $Text -match '[\r\n]' -or
+        ($fields[2] -ne 'pending' -and $fields[2] -notmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')) {
+        throw 'Unrecognised Odyssey rule. No changes made.'
+    }
+    [pscustomobject]@{ DeviceId = $fields[1]; Binding = $fields[2] }
+}
 
 function Get-OdysseyUsbDevices {
     $json = & $usbipd state
@@ -268,11 +295,8 @@ if ($Setup) {
     if ($existing.Count -ne 1 -or $existing[0].DisplayName -ne $ruleLabel) {
         throw 'No matching Odyssey rule found. No changes made.'
     }
-    $parts = @($existing[0].Description -split '\|')
-    if ($parts.Count -ne 3 -or $parts[0] -ne $marker -or $parts[1] -notmatch $edgeId) {
-        throw 'Unrecognised Odyssey rule. No changes made.'
-    }
-    $instance = $parts[1]
+    $record = Read-OdysseyRuleDescription -Text $existing[0].Description
+    $instance = $record.DeviceId
     $action = 'Remove the matching Odyssey share and its inbound block'
 }
 if (-not $PSCmdlet.ShouldProcess("$BusId  $instance", $action)) { return }
@@ -284,8 +308,8 @@ if ((Read-Host "Type the exact BUSID $BusId to confirm") -cne $BusId) {
 
 if ($Undo) {
     # Target the original share GUID even if the Edge moved or was unplugged.
-    if ($parts[2] -ne 'pending') {
-        $share = ([guid]$parts[2]).ToString('D')
+    if ($record.Binding -ne 'pending') {
+        $share = $record.Binding
         $owned = @(Get-OdysseyUsbDevices | Where-Object { $_.PersistedGuid -eq $share })
         if ($owned.Count) {
             if ($owned.Count -ne 1 -or $owned[0].InstanceId -ne $instance -or
@@ -308,7 +332,7 @@ $block = @{
     PolicyStore = 'PersistentStore'
     Name = $ruleName
     DisplayName = $ruleLabel
-    Description = "$marker|$instance|pending"
+    Description = Get-OdysseyRuleDescription -DeviceId $instance -Binding 'pending'
     Direction = 'Inbound'
     Action = 'Block'
     Enabled = 'True'
@@ -334,7 +358,8 @@ try {
         throw 'Could not verify the selected share. Inspect usbipd state before continuing.'
     }
     $share = ([guid]$bound[0].PersistedGuid).ToString('D')
-    Set-NetFirewallRule -PolicyStore PersistentStore -Name $ruleName -Description "$marker|$instance|$share"
+    $description = Get-OdysseyRuleDescription -DeviceId $instance -Binding $share
+    Set-NetFirewallRule -PolicyStore PersistentStore -Name $ruleName -Description $description
     Assert-OdysseyBlock
     Write-Output 'Ready. Open Odyssey as your normal user and select Test Edge Direct.'
 } catch {

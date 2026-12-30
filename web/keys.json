@@ -15,5 +15,18 @@
   "engines": "I",
   "weapons": "P",
   "shields": "O",
-  "master_mode": ""
+  "master_mode": "",
+  "weapons_up": "F5",
+  "weapons_down": "LAlt+F5",
+  "weapons_max": "F5",
+  "weapons_min": "LAlt+F5",
+  "engines_up": "F6",
+  "engines_down": "LAlt+F6",
+  "engines_max": "F6",
+  "engines_min": "LAlt+F6",
+  "shields_up": "F7",
+  "shields_down": "LAlt+F7",
+  "shields_max": "F7",
+  "shields_min": "LAlt+F7",
+  "power_reset": "F8"
 }

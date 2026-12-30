@@ -97,6 +97,7 @@ try {
     i.quantum_fuel = fuel;
     await send();
     assert.equal(await text('#readouts>div:nth-child(2) strong'), bearing + '°');
+    assert.ok(await page.locator('.bearing-tape').isVisible());
     assert.ok((await text('#left')).includes(bearing));
     const meter = '#meters [data-meter=quantum]';
     if (percent !== null) {
@@ -148,6 +149,7 @@ try {
   v.flight.instruments = null;
   await send();
   assert.doesNotMatch(await text('#readouts'), /heading/i);
+  assert.ok(await page.locator('.bearing-tape').isHidden());
   assert.doesNotMatch(await text('#right'), /quantum fuel/i);
   assert.deepEqual(errors, []);
   console.log(

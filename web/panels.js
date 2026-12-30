@@ -1,4 +1,5 @@
 import { readinessLabel, readyCount, performanceGraphs } from './systems.js';
+import { pipAction } from './allocations.js';
 import { power, powerState, withDemoPower } from './power.js';
 export { withDemoPower };
 import { compass, fuelPercent, universeClock, intensity } from './instruments.js';
@@ -454,7 +455,9 @@ function content(s, side) {
       if (s.demo) return empty('Demo · Inputs isolated');
       // Collapse the keyboard and SDK routes for each access toggle. As on
       // QCK, a configured keyboard binding takes priority.
-      const buttons = s.keys.map((key) => [key, 'Key', key]);
+      // Allocation commands need ship-scoped feedback and the reset confirmation.
+      const buttons = s.keys.filter((key) => !pipAction(key)).map((key) => [key, 'Key', key]);
+      const keyboardCount = buttons.length;
       const shown = new Set(s.keys);
       for (const { name, category } of s.api) {
         const id = accessActions.get(name);
@@ -468,7 +471,7 @@ function content(s, side) {
               const access = accessIds.includes(id);
               const state = access && liveState(s, id);
               const status = state && state !== 'UNSPECIFIED' ? ' · ' + words(state) : '';
-              return `<button class="stat" ${i < s.keys.length ? 'data-key' : 'data-api'}="${esc(name)}"><span>${esc(words(label))}</span><strong>${esc(access ? commands[id][0] + status : words(name))}</strong></button>`;
+              return `<button class="stat" ${i < keyboardCount ? 'data-key' : 'data-api'}="${esc(name)}"><span>${esc(words(label))}</span><strong>${esc(access ? commands[id][0] + status : words(name))}</strong></button>`;
             })
             .join('')}</div>`
         : empty('No controls reported');
@@ -498,7 +501,7 @@ export function panel(s, side, index) {
     bar +
     `<div class="body" data-screen="${side.menu ? 'menu' : side.page}">${body}</div>
   <footer><button data-step="-1" aria-label="Previous page">${icon('left', 32)}</button>
-    <button data-menu>${side.menu ? 'Select display' : side.page}${icon(side.menu ? 'close' : 'menu', 24)}</button>
+    <button data-menu data-position="${String(pages.indexOf(side.page) + 1).padStart(2, '0')} / ${pages.length}">${side.menu ? 'Select display' : side.page}${icon(side.menu ? 'close' : 'menu', 24)}</button>
     <button data-step="1" aria-label="Next page">${icon('right', 32)}</button></footer>`
   );
 }

@@ -2,7 +2,7 @@
 
 Tap either MFD title and select **QCK**. Both displays share one set of bindings. On foot, in EVA or at a turret, tap **QCK** on the top bar for the available station shortcuts. The [5.0 binding table](bindings.md) lists the default keys and the corresponding telemetry actions.
 
-Odyssey 0.6.4-beta.1 starts with **Windows** handling ordinary touch. For direct input from a pinned Xeneon Edge, see [Edge Direct (Beta)](#edge-direct-beta). Touch source selection is independent of the two ways Odyssey sends game commands.
+Odyssey 0.6.5 starts with **Windows** handling ordinary touch. For direct input from a pinned Xeneon Edge, see [Edge Direct (Beta)](#edge-direct-beta). Touch source selection is independent of the two ways Odyssey sends game commands.
 
 - **Keyboard shortcuts** start on for new Windows profiles. Star Citizen must be the foreground app. The macOS build can edit and preview the profile.
 - **SDK actions** start on in Odyssey when the game advertises commands. Enable **Game Telemetry Actions** in Star Citizen. Odyssey remembers your choice in the connection panel.
@@ -13,14 +13,26 @@ Both routes require live gameplay. Demo sends no inputs. Close chat and menus be
 
 1. Open **Settings → Key bindings** and check the **Keyboard shortcuts** switch.
 2. Choose a command and set the same key and modifiers you use in Star Citizen. The game distinguishes left and right modifiers.
-3. Tap **Save changes**. Odyssey validates the profile and applies it immediately. Clearing a binding removes the keyboard shortcut. To return to the built-in QCK bindings, tap **Restore defaults**, then save.
+3. Tap **Save changes**. Odyssey validates the profile and applies it immediately. Clearing a binding removes the keyboard shortcut. Use **General defaults** or **Power defaults** to restore just the displayed group, then save.
 4. After returning focus to the game, test a low-risk action such as the headlights while parked. A Windows delivery confirmation cannot tell you whether the game accepted the input.
 
 Some commands, including the door toggle, have no default key. Assign the same unused chord in both Star Citizen and Odyssey, or use the advertised telemetry action when available. Configuring Odyssey leaves your game settings untouched.
 
-Each keyboard tap sends one press and release. There are no keyboard macros, repeat loops, charged holds or telemetry-triggered inputs. For a charged radar ping, enable [direct telemetry actions](telemetry.md), touch and hold **Ping**, then release to send the duration. This requires a game session that advertises held ping. A short keyboard tap alone may not charge a ping.
+Each keyboard action sends one chord. The six power minimum and maximum commands use a fixed 600 ms hold. All other keyboard commands use a tap. There are no repeat loops or telemetry-triggered inputs. For a charged radar ping, enable [direct telemetry actions](telemetry.md), touch and hold **Ping**, then release to send the duration. This requires a game session that advertises held ping. A short keyboard tap alone may not charge a ping.
 
 To run read-only, turn off **Keyboard shortcuts** under Key bindings and disable SDK actions from the connection panel.
+
+## Hybrid power management
+
+1. Match **Settings → Key bindings → Power pips** to Star Citizen’s **Flight – Power** controls. All 13 assignments can be changed independently. A normal tap and its corresponding hold can share a key. **Power defaults** replaces the power assignments in the editor. Check **Keyboard shortcuts** and select **Save changes** to apply them. Upgrades keep custom keys and leave previously empty assignments empty.
+2. Open **Power Management** on the left or right display in a live cockpit. **Set up keys** opens the power group on profiles without assigned shortcuts. If you have only some bindings, a dashed pip key opens its editor. The on/off switches and subsystem icons continue to follow game telemetry.
+3. Tap **Sync** and match the minimum, current and maximum for each available system to the values in your ship. The initial range of zero to five is an editable starting point. A dash means the count is unknown. Tap **−** to initialise a blank count to the minimum. **Save estimates** updates both displays locally. You can also open Sync by tapping a pip stack.
+4. With Star Citizen in the foreground, tap **+** or **−** once per step. **Max** and **Min** hold the corresponding key for 600 ms and release it automatically. The display waits for Windows to report delivery. A failed or stale command cannot advance a count. The game can still refuse or redistribute power. The controls remain available at an estimated limit so you can correct a mismatch.
+5. **Reset → Reset in game** sends the reset shortcut once. Successful delivery clears the estimated counts for this ship and keeps its saved limits. Reopen **Sync** to enter the resulting distribution. To correct counts without changing the game, use **Sync** alone.
+
+**Estimated** means a count is based on your entries and the shortcuts Odyssey has delivered. **Saved estimate** identifies a recalled profile. Recheck counts after manual cockpit changes, changes by crew, equipment or mode changes, redistributions and reconnects. Sync and recall never operate the game. The Demo and instrument showcase use their own simulated pips.
+
+The ship key comes from telemetry, independent of manual models, liveries selected in Odyssey and display layouts. Two hulls with the same reported class share a profile. Each Windows account keeps its estimates and limits under `settings.json → settings.cockpit.allocations`. Shortcuts are global in `controls.json`.
 
 ### Doors, locks and ports
 
@@ -156,7 +168,7 @@ For one launch without a pin or direct touch, close Odyssey and open **Start →
 1. Close Odyssey and follow the [USB service and device setup guide](edge-direct.md). If you installed the optional service during Windows Setup, start with **Start → Odyssey → Set up Edge Direct (Beta)**. Select **S**, identify the Edge and confirm its bus ID separately. Record that ID for removal.
 2. Launch Odyssey normally. Pin the Edge, then open **Settings → Enforce display → Touch input**. Click **Test Edge Direct**. Check the preview dots follow one and two fingers. The 30-second preview only draws contacts.
 3. Lift all fingers and click **Keep Edge Direct** with the mouse to save the display and USB bus. Closing the panel or letting the trial expire cancels the test. After saving, **USB live** indicates a working touch connection. The telemetry indicator tracks game data separately.
-4. With the ship parked and Star Citizen in front, switch pages, scroll a list and rotate the hologram. Check steering and the menus before trying a live command. See [the beta hardware checks](validation-0.6.4-beta.1.md).
+4. With the ship parked and Star Citizen in front, switch pages, scroll a list and rotate the hologram. Check steering and the menus before trying a live command. See [the beta hardware checks](validation-0.6.5.md).
 
 **If direct touch stops working**, switch to Odyssey with Alt+Tab. Use the mouse to check the pinned display, USB cable and saved bus ID. Retry the connection or select **Windows** to release touch. Closing Odyssey also releases the touchscreen but retains your saved preference.
 

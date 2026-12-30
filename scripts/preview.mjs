@@ -18,6 +18,8 @@ export function serve(port = 0) {
     ['/flight.css', ['text/css', 'web/flight.css']],
     ['/recorder.css', ['text/css', 'web/recorder.css']],
     ['/landing.css', ['text/css', 'web/landing.css']],
+    ['/instruments.css', ['text/css', 'web/instruments.css']],
+    ['/showcase.css', ['text/css', 'web/showcase.css']],
     ['/style.css', ['text/css', 'web/style.css']],
   ]);
   const server = createServer((req, res) => {
@@ -35,7 +37,9 @@ export function serve(port = 0) {
       .pipe(res);
   });
   return new Promise((done) =>
-    server.listen(port, '127.0.0.1', () => done({ server, url: 'http://127.0.0.1:' + server.address().port })),
+    server.listen(port, '127.0.0.1', () =>
+      done({ server, url: 'http://127.0.0.1:' + server.address().port }),
+    ),
   );
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

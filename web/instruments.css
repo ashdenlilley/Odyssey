@@ -1,0 +1,676 @@
+/* Derived material properties belong to each display. A showcase can carry
+   a second theme without consulting the cockpit or changing a saved setting. */
+[data-family] {
+  --white: var(--highlight);
+  --ice: color-mix(in srgb, var(--primary) 67%, var(--highlight));
+  --edge: color-mix(in srgb, var(--primary) 35%, var(--secondary) 52%);
+  --dull: color-mix(in srgb, var(--secondary) 62%, transparent);
+  --dim: rgb(var(--rgb) / 0.083);
+  --aqua: #79ecff;
+  --mint: var(--safe);
+  --gold: var(--warn);
+  --lilac: #bea8ff;
+  --stroke: 1px;
+  --glass-stroke: color-mix(in srgb, var(--secondary) 75%, var(--highlight) 14%);
+  --glow:
+    0 0 3px rgb(var(--rgb) / calc(0.34 * var(--emission))),
+    0 0 var(--bloom) rgb(var(--rgb) / calc(0.23 * var(--emission)));
+  --light: 0 0 3px rgb(var(--rgb) / 0.35), 0 0 var(--bloom) rgb(var(--rgb) / 0.33);
+  --bevel: inset 0 1px #edfaff22, inset 0 -2px 1px #0008, 0 1px 3px #0009;
+  --glass-depth: var(--bevel);
+  --surface: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--face) 62%, var(--background)),
+    var(--background) 64%
+  );
+  --key:
+    linear-gradient(178deg, #f7ffff0d, transparent 48%, #0002 100%),
+    linear-gradient(118deg, var(--face), color-mix(in srgb, var(--face) 48%, var(--background)));
+  --line: rgb(var(--rgb) / 0.045);
+  --cuts: polygon(
+    var(--cut) 0,
+    calc(100% - var(--cut)) 0,
+    100% var(--cut),
+    100% calc(100% - var(--cut)),
+    calc(100% - var(--cut)) 100%,
+    var(--cut) 100%,
+    0 calc(100% - var(--cut)),
+    0 var(--cut)
+  );
+  --notch: polygon(
+    0 0,
+    calc(100% - var(--radius)) 0,
+    100% var(--radius),
+    100% 100%,
+    var(--radius) 100%,
+    0 calc(100% - var(--radius))
+  );
+  color: var(--white);
+  font-family: var(--display), sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+[data-family='swept'] {
+  --cuts: polygon(
+    var(--cut) 0,
+    100% 0,
+    100% calc(100% - var(--cut)),
+    calc(100% - var(--cut)) 100%,
+    0 100%,
+    0 var(--cut)
+  );
+}
+[data-family='industrial'],
+[data-family='military'] {
+  --stroke: 2px;
+}
+[data-family='crt'] {
+  --line: rgb(var(--rgb)/0.016);
+}
+[data-family='organic'] {
+  --line: transparent;
+}
+
+#deck {
+  background:
+    radial-gradient(ellipse 26% 54% at 50% 46%, rgb(var(--rgb) / var(--ambient)), transparent 95%),
+    linear-gradient(90deg, #0006, transparent 38% 62%, #0006), var(--background);
+}
+#deck::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  background: repeating-linear-gradient(0deg, transparent 0 2px, #000 2px 3px);
+  opacity: var(--texture);
+}
+
+/* Two independently mounted modules. The lip catches top light and the
+   cavity casts a shadow in the opposite direction. The glass plane is inset. */
+.mfd {
+  isolation: isolate;
+  gap: 10px;
+}
+.mfd::before,
+.mfd::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: -11px;
+  clip-path: var(--cuts);
+  z-index: -2;
+  background: linear-gradient(
+    143deg,
+    #879096 0%,
+    #394047 13%,
+    #101316 38%,
+    #06080b 70%,
+    #48505a 91%,
+    #171a1f
+  );
+}
+.mfd::after {
+  z-index: -1;
+  inset: -9px;
+  background:
+    var(--grain, none), radial-gradient(ellipse at 53% 2%, rgb(var(--rgb) / var(--ambient)), transparent 67%),
+    linear-gradient(170deg, #2b3138, #0b0e11 19%, #06080b 80%, #24272c);
+  box-shadow:
+    inset 0 2px 1px #ffffff12,
+    inset 0 -2px 5px #0009;
+}
+:is(.body, .zone) {
+  position: relative;
+  isolation: isolate;
+  border: none;
+  padding: var(--inset);
+  border-radius: 0;
+  clip-path: var(--cuts);
+  background:
+    linear-gradient(90deg, var(--line) 1px, transparent 1px) center/var(--grid) var(--grid),
+    linear-gradient(var(--line) 1px, transparent 1px) center/var(--grid) var(--grid),
+    radial-gradient(ellipse at top, rgb(var(--rgb) / calc(0.52 * var(--ambient))), transparent 52%),
+    var(--surface);
+  box-shadow: inset 0 0 18px #000b;
+}
+:is(.body, .zone)::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background:
+    var(--optics, none) center/100% 100% no-repeat,
+    linear-gradient(
+      123deg,
+      rgb(237 249 255 / var(--reflect)),
+      transparent 19%,
+      transparent 71%,
+      rgb(var(--rgb) / calc(var(--reflect) * 0.26))
+    ),
+    linear-gradient(180deg, #e3f8ff08, transparent 12%, transparent 93%, #d8faff04);
+}
+[data-family='crt'] > :is(.mfd, .exam-centre, #away) :is(.body, .zone),
+[data-family='crt'] > .zone {
+  box-shadow:
+    inset 0 0 62px #000b,
+    inset 0 0 10px #000;
+}
+[data-family='organic'] > :is(.mfd, .exam-centre, #away) :is(.body, .zone),
+[data-family='organic'] > .zone {
+  border-radius: calc(var(--cut) * 1.32);
+}
+[data-family='industrial'] > .mfd .annunciators .NOMINAL,
+[data-family='military'] > .mfd footer [data-menu] {
+  background:
+    repeating-linear-gradient(110deg, transparent 0 5px, rgb(var(--rgb) / 0.045) 5px 7px), var(--key);
+}
+[data-family='swept'] > .mfd :is(footer button, .tabs button, .annunciators button, .subsystem) {
+  border-radius: 0;
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+}
+[data-family='swept'] > .mfd .annunciators .NOMINAL::before {
+  background: var(--accent);
+}
+[data-family='military'] > .mfd :is(.annunciators button, footer button, .subsystem) {
+  clip-path: var(--notch);
+  border-radius: 0;
+}
+[data-family='precision'] > .mfd footer [data-menu] {
+  letter-spacing: 0.1em;
+}
+[data-family='organic'] > .mfd :is(.annunciators button, footer button, .subsystem) {
+  border-radius: var(--cut) 4px;
+}
+
+/* Local light in the optical well, preserving a dark surround at the readouts. */
+#core::before,
+#core::after {
+  display: none;
+}
+#core header,
+#meters {
+  border-color: var(--dull);
+}
+#core #ship span {
+  color: var(--primary);
+  letter-spacing: 0.17em;
+  font-weight: 520;
+}
+#ship b {
+  font-family: Oxanium;
+  letter-spacing: 0.055em;
+}
+#ship,
+#readouts strong,
+.meter strong,
+.reading strong,
+.stat strong {
+  text-shadow: var(--glow);
+}
+#reticle {
+  color: var(--primary);
+  opacity: 1;
+}
+#stage {
+  background: radial-gradient(ellipse 48% 63% at center, rgb(var(--rgb) / 0.045), transparent 91%);
+}
+#table-grid {
+  opacity: 0.62;
+}
+#readouts {
+  padding: 36px 26px;
+}
+#readouts > div:not(:empty) {
+  width: max-content;
+  height: max-content;
+  padding-inline: 11px;
+  position: relative;
+  border-left: 2px solid var(--edge);
+}
+#readouts > div:nth-child(even):not(:empty) {
+  justify-self: end;
+  border: 0;
+  border-right: 2px solid var(--edge);
+}
+#readouts span {
+  font: 700 20px Rajdhani;
+  letter-spacing: 0.13em;
+}
+#readouts strong {
+  font-weight: 570;
+}
+#meters {
+  gap: 17px;
+}
+.meter {
+  font: 700 18px Rajdhani;
+  letter-spacing: 0.03em;
+}
+#deck .meter:not(.caution, .critical) {
+  --ice: var(--primary);
+}
+#deck .meter[data-meter='hull']:not(.critical, .caution) {
+  --ice: var(--safe);
+}
+#deck .meter[data-meter='shields']:not(.critical, .caution) {
+  --ice: var(--primary);
+}
+#deck .meter[data-meter='hydrogen']:not(.critical, .caution) {
+  --ice: color-mix(in srgb, var(--primary), #94baff);
+}
+.meter strong {
+  font-size: 21px;
+  letter-spacing: 0;
+}
+.track {
+  height: 10px;
+  border-top: 1px solid #000b;
+  background: var(--dull);
+  mask-image: repeating-linear-gradient(90deg, #000 0 calc(5% - 2px), transparent calc(5% - 2px) 5%);
+}
+.track i {
+  background: var(--ice);
+  box-shadow: inset 0 1px #fff6;
+  transition: width 96ms linear;
+}
+.meter:is(.critical, .caution) .track {
+  background: repeating-linear-gradient(115deg, rgb(var(--rgb) / 0.28) 0 2px, transparent 2px 5px);
+}
+.meter.critical span::before {
+  content: '! ';
+  font-weight: 800;
+}
+#deck .master-toggle,
+#core header #land {
+  border-radius: var(--radius);
+  background: var(--key);
+  border-color: var(--glass-stroke);
+  border-top-width: var(--stroke);
+  box-shadow: var(--bevel);
+}
+#deck .master-toggle {
+  border-left: 3px solid var(--primary);
+}
+#deck #weapon-markers .weapon-mark {
+  border-radius: var(--radius);
+}
+
+#modal {
+  background: #020406d6;
+  backdrop-filter: none;
+}
+.dialog {
+  border-radius: var(--cut);
+  border: 2px solid var(--glass-stroke);
+  background: linear-gradient(132deg, rgb(var(--rgb) / 0.055), transparent 38%), var(--surface);
+  box-shadow:
+    inset 0 1px #ffffff42,
+    0 0 0 4px #070a0e,
+    0 0 0 5px #ffffff21,
+    0 10px 32px #000b;
+}
+.palette-title > h3 {
+  margin-right: auto;
+}
+.dialog.settings .palette-title button {
+  height: 46px;
+  font-size: 20px;
+}
+.dialog header {
+  font: 700 30px Rajdhani;
+  letter-spacing: 0.1em;
+}
+.dialog .brands button.selected {
+  background: var(--highlight);
+  color: var(--background);
+}
+.brands i {
+  border-radius: 2px;
+  height: 20px;
+  width: 7px;
+}
+.dialog input {
+  background: var(--background);
+}
+#deck .annunciators .OFF {
+  color: var(--offline);
+}
+#deck .switch-row[aria-checked='false']:not(:disabled) {
+  color: color-mix(in srgb, var(--white) 70%, var(--secondary));
+}
+#deck[data-motion='full'] > .mfd,
+#deck[data-motion='full'] > #core {
+  animation: power-up 220ms ease-out backwards;
+}
+#deck[data-motion='full'] > #core {
+  animation-delay: 50ms;
+}
+#deck[data-motion='full'] > #right {
+  animation-delay: 90ms;
+}
+@keyframes power-up {
+  from {
+    opacity: 0.12;
+  }
+  to {
+    opacity: 1;
+  }
+}
+#deck[data-motion='reduced'] *,
+#deck[data-motion='reduced'] ::after,
+#deck[data-motion='reduced'] ::before {
+  animation: none !important;
+  transition: none !important;
+}
+[data-effects='reduced'],
+[data-quality='eco'] {
+  --optics: none;
+  --grain: none !important;
+  --reflect: 0 !important;
+  --texture: 0 !important;
+  --glow: none;
+  --light: none;
+  --line: transparent;
+  --ambient: 0 !important;
+}
+:is([data-effects='reduced'], [data-quality='eco']) > :is(.mfd, .exam-centre, #away) :is(.zone, .body)::after,
+:is([data-effects='reduced'], [data-quality='eco']) > .zone::after {
+  display: none;
+}
+:is([data-effects='reduced'], [data-quality='eco']) > :is(.mfd, .exam-centre, #away) :is(.zone, .body),
+:is([data-effects='reduced'], [data-quality='eco']) > .zone {
+  background: var(--background);
+  box-shadow: inset 0 0 0 2px var(--secondary);
+}
+[data-effects='reduced'] :is(#tunnel *, #pilot, .quick-key svg, .sectors, .planet) {
+  animation: none !important;
+  filter: none;
+}
+#deck[data-effects='reduced'] .dialog {
+  background: var(--background);
+}
+
+#reticle > svg {
+  opacity: 0.53;
+}
+.bearing-tape {
+  width: 268px;
+  height: 33px;
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  mask-image: linear-gradient(90deg, transparent, #000 13% 87%, transparent);
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--background) 68%, transparent);
+  color: var(--ice);
+}
+.bearing-tape > div {
+  display: flex;
+  width: 420px;
+  margin-left: -76px;
+  background: repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 6px) 0 19px / 100% 3px
+    no-repeat;
+}
+.bearing-tape span {
+  flex: 1;
+  text-align: center;
+  font: 600 15px/1.2 var(--number);
+  height: 28px;
+  background: linear-gradient(currentColor, currentColor) center 19px / 2px 7px no-repeat;
+}
+.bearing-tape::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 5px);
+  bottom: 0;
+  border-width: 0 5px 9px;
+  border-style: solid;
+  border-color: transparent transparent var(--white);
+}
+
+/* Live pip allocation. Physical switches and estimates are separate indicators. */
+.body:has(.pip-toolbar) {
+  gap: 10px;
+}
+.body:has(.pip-toolbar) .sources {
+  height: 70px;
+  padding-bottom: 8px;
+}
+.pip-toolbar,
+.pip-bank > div,
+.pip-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pip-toolbar {
+  font: 700 21px Rajdhani;
+  letter-spacing: 0.04em;
+}
+.pip-toolbar > div {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1;
+  padding-left: 10px;
+  border-left: 3px solid var(--primary);
+}
+.pip-toolbar span {
+  color: var(--primary);
+  font-size: 18px;
+}
+.pip-toolbar button,
+.pip-bank [data-allocate] {
+  border: 1px solid var(--glass-stroke);
+  border-radius: var(--radius);
+  color: var(--white);
+  background: var(--key);
+  box-shadow: var(--bevel);
+  height: 48px;
+}
+.pip-toolbar button {
+  padding: 0 19px;
+  gap: 8px;
+}
+.pip-toolbar [data-pip-sync] {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.pip-toolbar button:disabled,
+.pip-bank button:disabled {
+  opacity: 0.52;
+}
+.pip-bank {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 4px;
+  min-height: 0;
+}
+.pip-bank > div {
+  gap: 4px;
+}
+.pip-bank [data-allocate] {
+  flex: 1;
+  min-width: 0;
+  font: 700 17px Rajdhani;
+  letter-spacing: 0;
+}
+.pip-bank [data-allocate]:first-child {
+  font: 600 28px var(--number);
+  color: var(--primary);
+}
+.pip-toolbar .unassigned,
+.pip-bank button.unassigned {
+  border-style: dashed;
+  color: var(--offline);
+}
+.pip-bank .pip-level {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  gap: 4px;
+  justify-content: center;
+  background: linear-gradient(90deg, var(--dim), #0003 20% 80%, var(--dim)), #0005;
+  border: 1px solid var(--dull);
+  box-shadow: inset 0 2px 9px #0008;
+  font: 700 16px/1 Rajdhani;
+  letter-spacing: 0.08em;
+  padding: 6px 9px;
+  border-radius: var(--radius);
+}
+.pip-level b {
+  color: var(--ice);
+}
+.pip-level strong {
+  font: 600 19px/1.1 var(--number);
+  color: var(--white);
+  letter-spacing: 0;
+}
+.pip-level small {
+  font-size: 15px;
+  color: var(--ice);
+}
+.pip-lamps {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.pip-lamps i {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  position: relative;
+  max-height: 40px;
+  background: rgb(var(--rgb) / 0.13);
+  box-shadow: inset 0 1px #0003;
+}
+.pip-lamps i.lit {
+  background: linear-gradient(
+    90deg,
+    var(--primary),
+    color-mix(in srgb, var(--primary) 73%, var(--highlight)),
+    var(--primary)
+  );
+  box-shadow:
+    var(--glow),
+    inset 0 1px #fff5;
+}
+.pip-lamps i.lit:not(:has(+ .lit))::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: calc(50% - 4px);
+  border: 4px solid transparent;
+  border-left-color: var(--white);
+}
+.pip-bank[data-source-kind='unknown'] .pip-lamps {
+  color: var(--primary);
+  background: repeating-linear-gradient(130deg, var(--dim) 0 2px, transparent 2px 8px);
+}
+.pip-bank[data-off='true'] .pip-level {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+.pip-bank + .subsystem {
+  gap: 6px;
+  font: 700 16px Rajdhani;
+}
+.pip-bank + .subsystem svg {
+  width: 32px;
+}
+.pip-bank + .subsystem:not(.on) {
+  color: var(--offline);
+}
+#pip-sync,
+#pip-reset {
+  display: grid;
+  gap: 12px;
+}
+.dialog.resetPower {
+  width: 810px;
+}
+.pip-help {
+  display: grid;
+  gap: 5px;
+  font: 500 21px/1.3 Exo;
+  text-transform: none;
+}
+.pip-help strong {
+  font: 700 25px Rajdhani;
+  color: var(--primary);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pip-sync-row {
+  display: grid;
+  grid-template-columns: 1.05fr repeat(3, 1fr);
+  gap: 20px;
+  align-items: center;
+  text-align: center;
+}
+.pip-sync-row > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font: 700 24px Rajdhani;
+}
+.pip-sync-row svg {
+  color: var(--primary);
+}
+.pip-head {
+  border-bottom: 1px solid var(--edge);
+  color: var(--ice);
+  font: 700 20px Rajdhani;
+  padding: 9px 0;
+}
+.pip-count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid var(--dull);
+  background: #0004;
+  border-radius: var(--radius);
+  font: 600 26px var(--number);
+}
+.pip-count[data-field='current'] {
+  color: var(--primary);
+  background: var(--dim);
+  border-color: var(--edge);
+}
+.dialog .pip-count button {
+  font-size: 31px;
+  min-width: 65px;
+}
+.pip-confirm {
+  border-top: 1px solid var(--edge);
+  padding-top: 15px;
+  margin-top: 8px;
+  justify-content: flex-end;
+}
+.pip-confirm span {
+  flex: 1;
+  font: 500 19px Exo;
+  text-transform: none;
+  color: var(--ice);
+}
+.pip-confirm button {
+  font: 700 22px Rajdhani;
+}
+.pip-confirm button:last-child {
+  background: var(--primary);
+  color: var(--background);
+}

@@ -1,92 +1,150 @@
-// Cache an optical pass in display pixels. Refract the fixed instrument
-// backplate under a rounded glass lip, never distort controls or text.
-// No readback from the WebGL scene or per-frame blur.
+// Static optical surfaces are rasterised once per size and housing profile.
+// The display stays in the DOM so legends, type and pointer targets remain sharp.
 const cache = new Map();
-function lens(width, height, r) {
-  const key = [width, height, r].join('-');
-  if (cache.has(key)) return cache.get(key);
+function bitmap(w, h, paint) {
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  const bitmap = ctx.createImageData(width, height),
-    pixels = bitmap.data;
-  const grid = (n) => Math.max(0, 1 - Math.abs(n - 36 * Math.round(n / 36)) * 0.88);
-  const highlight = (t) => Math.pow(Math.max(t, 0), 8);
-  for (let j = 0; j < height; j++) {
-    for (let i = 0; i < width; i++) {
-      const x = i + 0.5 - width / 2,
-        y = j + 0.5 - height / 2;
-      const dx = Math.abs(x) - width / 2 + r,
-        dy = Math.abs(y) - height / 2 + r;
-      if (dx < -1 && dy < -1) {
-        i = width - r - 2;
-        continue;
-      }
-      const ax = Math.max(dx, 0),
-        ay = Math.max(dy, 0),
-        rad = Math.sqrt(ax * ax + ay * ay);
-      const dist = r - rad;
-      if (dist >= 18 || dist < 0) continue;
-      const nx = (ax / rad) * Math.sign(x),
-        ny = (ay / rad) * Math.sign(y);
-      const sin = (1 - dist / 18) ** 2,
-        cos = Math.sqrt(1 - sin * sin);
-      // Air to glass, n=1.48. Tilt the transmitted ray toward the normal.
-      const sinR = sin / 1.48,
-        bend = sin * Math.sqrt(1 - sinR * sinR) - cos * sinR;
-      const shift = (25 * bend) / Math.sqrt(1 - bend * bend);
-      const tx = i + shift * nx,
-        ty = j + shift * ny;
-      const light = -0.62 * nx - 0.785 * ny;
-      const fresnel = 0.038 + 0.962 * (1 - cos) ** 5;
-      const caustic = Math.exp(-((dist - 3.8) ** 2) / 5) * (0.34 + 0.24 * Math.sin((tx + ty) * 0.011));
-      const spec = highlight(light) * 0.58 + highlight(-light) * 0.37 + highlight(-ny) * 0.13;
-      const reflection =
-        (dist < 1.25 ? 0.54 : dist < 2.4 ? 0.16 : 0) *
-        (0.84 + light * 0.23 + Math.sin((tx - ty) * 0.021) * 0.21);
-      const a = reflection + (0.11 + spec) * fresnel + caustic * 0.31 + (grid(tx) + grid(ty)) * 0.115 * sin;
-      const k = 4 * (i + j * width);
-      pixels[k] = 175 + 90 * spec + 45 * Math.sin(ty * 0.013);
-      pixels[k + 1] = 222 + 38 * light;
-      pixels[k + 2] = 255;
-      pixels[k + 3] = Math.min(0.79, a) * 255;
+  canvas.width = w;
+  canvas.height = h;
+  paint(canvas.getContext('2d'));
+  return 'url(' + canvas.toDataURL() + ')';
+}
+function grain() {
+  return bitmap(96, 96, (ctx) => {
+    const img = ctx.createImageData(96, 96);
+    let n = 143;
+    for (let i = 0; i < img.data.length; i += 4) {
+      n = (n * 48271) % 2147483647;
+      const v = n % 2 ? 255 : 0;
+      img.data.set([v, v, v, Math.floor(n % 10)], i);
     }
-  }
-  ctx.putImageData(bitmap, 0, 0);
-  const url = 'url(' + canvas.toDataURL() + ')';
-  if (cache.size >= 10) cache.delete(cache.keys().next().value);
+    ctx.putImageData(img, 0, 0);
+  });
+}
+function lens(w, h, cut, family, high) {
+  const key = [w, h, cut, family, high].join('-');
+  if (cache.has(key)) return cache.get(key);
+  const url = bitmap(w, h, (ctx) => {
+    const rim = (inset) => {
+      const x = inset,
+        y = inset,
+        r = w - x,
+        b = h - y;
+      const c = Math.max(0, cut - inset * 0.58);
+      const k = family === 'swept' ? 0 : c;
+      ctx.beginPath();
+      ctx.moveTo(x + c, y);
+      ctx.lineTo(r - k, y);
+      ctx.lineTo(r, y + k);
+      ctx.lineTo(r, b - c);
+      ctx.lineTo(r - c, b);
+      ctx.lineTo(x + k, b);
+      ctx.lineTo(x, b - k);
+      ctx.lineTo(x, y + c);
+      ctx.closePath();
+    };
+    const reflection = ctx.createLinearGradient(0, 0, w, h);
+    for (const [t, c] of [
+      [0, '#dce6ef9b'],
+      [0.22, '#adbec449'],
+      [0.48, '#5575865c'],
+      [0.63, '#0e121ac9'],
+      [0.89, '#6e92ac54'],
+      [1, '#cedeeb89'],
+    ])
+      reflection.addColorStop(t, c);
+    for (const [inset, style] of [
+      [0.5, reflection],
+      [1.5, '#020405de'],
+      [2.5, '#020405c9'],
+      [3.5, '#9ecce328'],
+      [5.5, '#0a101578'],
+    ]) {
+      rim(inset);
+      ctx.strokeStyle = style;
+      ctx.stroke();
+    }
+    rim(3);
+    ctx.clip();
+    // The outer glass returns light at grazing angles. A narrow bright line
+    // beyond the first reflection marks the second optical boundary.
+    for (let i = 0; i < 17; i++) {
+      const fall = Math.exp(-i * 0.24);
+      const caustic = Math.exp(-(((i - 4) / 1.6) ** 2));
+      rim(i + 3.5);
+      ctx.strokeStyle = 'rgba(0,0,0,' + fall * 0.53 + ')';
+      ctx.stroke();
+      ctx.globalAlpha = fall * 0.62 + caustic * 0.18;
+      ctx.strokeStyle = reflection;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    if (high) {
+      const streak = ctx.createLinearGradient(0, 0, w * 0.83, h * 0.45);
+      for (const [x, a] of [
+        [0, 0.035],
+        [0.21, 0.006],
+        [0.33, 0],
+        [0.342, 0.022],
+        [0.395, 0.006],
+        [0.52, 0],
+        [1, 0],
+      ])
+        streak.addColorStop(x, 'rgba(213,235,255,' + a + ')');
+      ctx.fillStyle = streak;
+      ctx.fillRect(0, 0, w, h);
+    }
+  });
+  if (cache.size >= 14) cache.delete(cache.keys().next().value);
   cache.set(key, url);
   return url;
 }
+
+export function paintGlass(deck, target) {
+  const host = target.closest('.mfd') || target;
+  if (deck.dataset.effects === 'reduced' || deck.dataset.quality === 'eco') {
+    host.style.removeProperty('--optics');
+    return;
+  }
+  const { offsetWidth: w, offsetHeight: h } = target;
+  if (!w || !h) return;
+  const cut = parseFloat(getComputedStyle(deck).getPropertyValue('--cut'));
+  if (!Number.isFinite(cut)) return;
+  const next = lens(w, h, cut, deck.dataset.family, deck.dataset.quality === 'high');
+  if (host.style.getPropertyValue('--optics') !== next) host.style.setProperty('--optics', next);
+}
 export function installGlass() {
-  const refresh = (entries) => {
-    for (const { target } of entries) {
-      const { clientWidth: w, clientHeight: h } = target;
-      if (w === 0 || h === 0) continue;
-      const r = parseFloat(getComputedStyle(target).borderTopLeftRadius) - 1;
-      (target.closest('.mfd') || target).style.setProperty('--optics', lens(w, h, r));
+  const deck = document.getElementById('deck');
+  deck.style.setProperty('--grain', grain());
+  const paint = (target) => paintGlass(deck, target);
+  const panels = [...document.querySelectorAll('.zone,.mfd')];
+  const watched = new Set();
+  const observer = new ResizeObserver((entries) => entries.forEach((e) => paint(e.target)));
+  function watch(next) {
+    if (next) {
+      watched.add(next);
+      observer.observe(next);
     }
-  };
-  const obs = new ResizeObserver(refresh);
-  new MutationObserver(() =>
-    refresh([...document.querySelectorAll('.zone,.body')].map((target) => ({ target }))),
-  ).observe(document.getElementById('deck'), { attributes: true, attributeFilter: ['data-theme'] });
-  // The two cockpit pages keep their .body across normal telemetry updates.
-  for (const panel of document.querySelectorAll('.zone,.mfd')) {
-    if (panel.classList.contains('zone')) obs.observe(panel);
+  }
+  for (const panel of panels) {
+    if (panel.classList.contains('zone')) watch(panel);
     else {
       let current;
       const sync = () => {
         const next = panel.querySelector('.body');
-        if (current !== next) {
-          if (current) obs.unobserve(current);
-          current = next;
-          if (current) obs.observe(current);
+        if (current === next) return;
+        if (current) {
+          watched.delete(current);
+          observer.unobserve(current);
         }
+        watch(next);
+        current = next;
       };
       new MutationObserver(sync).observe(panel, { childList: true });
       sync();
     }
   }
+  new MutationObserver(() => watched.forEach(paint)).observe(deck, {
+    attributes: true,
+    attributeFilter: ['data-theme', 'data-effects', 'data-quality'],
+  });
 }

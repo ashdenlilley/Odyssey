@@ -7,10 +7,12 @@
     "icons": "node scripts/icons.mjs",
     "preview": "npm run build && node scripts/preview.mjs",
     "check": "node scripts/warnings.mjs && node scripts/heading.mjs && node scripts/palettes.mjs && node scripts/approach.mjs && node scripts/recorder.mjs",
-    "test": "npm run build && npm run check && node scripts/test.mjs && node scripts/stations.mjs && node scripts/edge.mjs && node scripts/instruments.mjs && node scripts/switches.mjs && node scripts/toggles.mjs && node scripts/master-mode.mjs && node scripts/hologram.mjs && node scripts/anatomy.mjs && node scripts/update40.mjs && node scripts/projection.mjs && node scripts/systems.mjs && node scripts/landing.mjs && node scripts/replay.mjs && node scripts/update60.mjs",
+    "test": "npm run build && npm run check && node scripts/test.mjs && node scripts/stations.mjs && node scripts/edge.mjs && node scripts/showcase.mjs && node scripts/instruments.mjs && node scripts/switches.mjs && node scripts/power.mjs && node scripts/toggles.mjs && node scripts/master-mode.mjs && node scripts/hologram.mjs && node scripts/anatomy.mjs && node scripts/update40.mjs && node scripts/projection.mjs && node scripts/systems.mjs && node scripts/landing.mjs && node scripts/replay.mjs && node scripts/update60.mjs",
     "motion": "npm run build && node scripts/motion.mjs && node scripts/flight-motion.mjs",
     "render": "npm run build && node scripts/render.mjs",
     "clearance": "node scripts/clearance.mjs",
+    "showcase:export": "node scripts/export-showcase.mjs",
+    "showcase": "npm run build && node scripts/showcase.mjs --all",
     "models": "npm run build && node scripts/models.mjs"
   },
   "dependencies": {
@@ -25,5 +27,5 @@
     "playwright-core": "^1.66.1",
     "prettier": "^3.10.3"
   },
-  "version": "0.6.4-beta.1"
+  "version": "0.6.5"
 }

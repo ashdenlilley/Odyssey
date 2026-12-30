@@ -1,3 +1,5 @@
+import { PipTracker } from './allocations.js';
+import { editPips, syncPanel, resetPanel } from './pip-panel.js';
 import { FlightRecorder } from './recorder.js';
 import { Watch, labels, Feedback } from './monitor.js';
 import { Transit, transitPanels, demoTrip, tunnel } from './quantum.js';
@@ -8,8 +10,11 @@ import { preferences, adjustPref, guidancePanel } from './guidance.js';
 import { landing, views, demoDescent } from './landing.js';
 import { observeSystems, serverBadge, weaponMarkers } from './systems.js';
 import { installGlass } from './glass.js';
+import { applyTheme, swatch } from './themes.js';
+import { openShowcase } from './showcase.js';
 import { combat } from './combat.js';
 import { linkBadge, linkDialog, showLink } from './link.js';
+import { bearingTape } from './heading.js';
 import { compass } from './instruments.js';
 import { signals } from './signals.js';
 import logo from '../assets/odyssey.svg';
@@ -31,23 +36,12 @@ import {
 import { keyEditor, masterButton, previewKeys } from './quick.js';
 import morphdom from 'morphdom';
 import appInfo from '../package.json' with { type: 'json' };
-import oxanium from '@fontsource-variable/oxanium/files/oxanium-latin-wght-normal.woff2';
-import exo from '@fontsource-variable/exo-2/files/exo-2-latin-wght-normal.woff2';
-import rajdhani from '@fontsource/rajdhani/files/rajdhani-latin-700-normal.woff2';
+import './fonts.js';
 import { Hologram } from './hologram.js';
 import { makers, themes, themeFor, identify, maker, title, sample, actions, slug } from './data.js';
 import { icon, esc, faces, meter, reticle } from './graphics.js';
 import { panel, pages, demoToggle, withDemoPower } from './panels.js';
 
-for (const [family, url, weight] of [
-  ['Oxanium', oxanium, '200 800'],
-  ['Exo', exo, '100 900'],
-  ['Rajdhani', rajdhani, '700'],
-]) {
-  const font = new FontFace(family, 'url(' + url + ')', { weight });
-  document.fonts.add(font);
-  font.load();
-}
 document.querySelector('link[rel=icon]').href = logo;
 const $ = (id) => document.getElementById(id);
 const resize = () => $('deck').style.setProperty('--scale', Math.min(innerWidth / 2560, innerHeight / 720));
@@ -66,6 +60,7 @@ const approach = new Approach(),
   feedback = new Feedback();
 const s = {
   recorder: new FlightRecorder(),
+  pips: new PipTracker(),
   options: cockpitOptions(stored.cockpit),
   assist: preferences(stored.assist),
   sides: ['Power Management', 'Configuration'].map((p, i) => ({
@@ -146,6 +141,7 @@ const pilot = new Pilot($('pilot'), notice);
 const holo = new Hologram($('gl'), $('model-message'));
 const combatUI = combat(holo, $('threat'), $('flash'));
 $('reticle').innerHTML = reticle();
+const bearing = bearingTape($('reticle'));
 $('setup').innerHTML = icon('gear', 34);
 function paint(id, html) {
   const el = $(id);
@@ -334,6 +330,7 @@ function update() {
     for (const id of ['left', 'core', 'right']) $(id).hidden = field;
     if (field) {
       s.sides.forEach((side) => (side.menu = false));
+      bearing(null, true);
       holo.load('');
       holo.set(null, s.tint || [87, 152, 255], null);
       paint('meters', '');
@@ -342,6 +339,10 @@ function update() {
       paint('faces', '');
       s.charge = null;
     }
+  }
+  if (s.pips.observe(s)) {
+    cancelInputs();
+    if ($('pip-sync') || $('pip-reset')) dismiss();
   }
   guidance(current, field);
   if (field) {
@@ -372,11 +373,35 @@ function update() {
   if (feedback.pending.size || document.querySelector('.awaiting')) feedback.highlight();
   modalStatus();
 }
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const reduceEffects = matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more)');
+for (const pref of [reduceMotion, reduceEffects]) pref.addEventListener('change', update);
 function chooseTheme(theme) {
-  if (!s.tint || $('deck').dataset.theme !== theme) {
-    $('deck').dataset.theme = theme;
-    s.tint = getComputedStyle($('deck')).getPropertyValue('--holo').trim().split(' ').map(Number);
+  const deck = $('deck');
+  const { quality } = s.options;
+  const still = s.options.reduceMotion || reduceMotion.matches;
+  const simple = s.options.reduceEffects || reduceEffects.matches;
+  const key = [theme, quality, still, simple].join('|');
+  if (s.opticsKey === key) return;
+  s.opticsKey = key;
+  if (!s.instrument || deck.dataset.theme !== theme) {
+    s.instrument = applyTheme(deck, theme);
+    s.tint = s.instrument.tint;
   }
+  deck.dataset.quality = quality;
+  deck.dataset.motion = still ? 'reduced' : 'full';
+  deck.dataset.effects = simple ? 'reduced' : 'full';
+  const { emission, bloom } = s.instrument;
+  holo.setOptics({
+    quality,
+    reduceMotion: still,
+    reduceEffects: simple,
+    emission,
+    bloom,
+    hot: s.instrument.hot,
+    low: s.instrument.low,
+  });
+  if (still) deck.getAnimations({ subtree: true }).forEach((a) => a.cancel());
 }
 function cockpit() {
   const v = s.frame.vehicle?.state,
@@ -427,13 +452,14 @@ function cockpit() {
     s.restoreCamera = false;
   }
   const heading = i?.heading;
+  bearing(s.landing || s.quantum ? null : heading, $('deck').dataset.motion === 'reduced');
   const health = v?.health;
   holo.set(
     s.tracking ? heading : null,
     health <= 0.5 && health != null
-      ? [255, 56, 37]
+      ? s.instrument.hot
       : health < 0.85 && health != null
-        ? [255, 149, 60]
+        ? s.instrument.low
         : s.tint,
     v?.shields,
     s.tint,
@@ -507,7 +533,24 @@ function cockpit() {
   s.sides.forEach((side, index) => {
     const id = index ? 'right' : 'left';
     const canvas = $(id).querySelector('canvas');
+    const page = side.menu ? 'menu' : side.page;
+    const last = $(id).dataset.page;
     if (paint(id, panel(s, side, index)) && (canvas || $(id).querySelector('canvas'))) holo.refresh();
+    if (last !== page) {
+      $(id).dataset.page = page;
+      if (last && $('deck').dataset.motion === 'full') {
+        const dx = pages.indexOf(last) > pages.indexOf(page) ? -9 : 9;
+        $(id)
+          .querySelector('.body')
+          ?.animate(
+            [
+              { opacity: 0.65, transform: 'translateX(' + dx + 'px)' },
+              { opacity: 1, transform: 'none' },
+            ],
+            { duration: s.instrument.tempo, easing: 'ease-out' },
+          );
+      }
+    }
   });
 }
 function modalStatus() {
@@ -528,6 +571,7 @@ function closeEdgePanel() {
   }
 }
 function dismiss() {
+  s.pipDraft = null;
   closeEdgePanel();
   s.recorder.live();
   isolateDialog(false);
@@ -557,7 +601,24 @@ function open(view, initial) {
   let html = '',
     caption;
   if (view !== 'log') s.recorder.live();
-  if (view === 'cockpit') {
+  if (view === 'showcase') {
+    touch.cancel();
+    ping = null;
+    isolateDialog(true);
+    $('modal').hidden = false;
+    return openShowcase($('modal'), () => open('settings'));
+  }
+  if (view === 'sync' || view === 'resetPower') {
+    if (!s.pips.enabled || s.pips.pending) return;
+    if (view === 'sync') {
+      caption = 'Sync power pips';
+      s.pipDraft = s.pips.draft();
+      html = '<div id="pip-sync"></div>';
+    } else {
+      caption = 'Reset assignments';
+      html = '<div id="pip-reset">' + resetPanel(s) + '</div>';
+    }
+  } else if (view === 'cockpit') {
     caption = 'Cockpit preferences';
     s.layoutTab = 'deck';
     s.slot = 0;
@@ -608,7 +669,7 @@ function open(view, initial) {
     caption = `Odyssey ${appInfo.version} · Settings`;
     html = `<div class="toolbar"><button data-open="link">${icon('link')} Telemetry</button><button data-open="model">${icon('hull')} Ship model</button><button data-open="guidance">${icon('landing')} Guidance</button><button data-full>${icon('full')} Fullscreen</button></div>
       <div class="toolbar"><button data-open="keys">${icon('keyboard')} Key bindings</button><button data-open="audio">${icon('sound')} Audio alerts</button><button data-open="cockpit">${icon('hull')} Cockpit</button><button data-open="displays">${icon(s.displays?.pinned ? 'lock' : 'display')} Enforce display</button></div>
-      <div class="palette-title"><h3>Manufacturer theme · ${s.theme ? 'Locked' : 'Automatic'} / ${makers[$('deck').dataset.theme] || 'Mono'}</h3><button data-theme-id="mono" aria-pressed="${s.theme === 'mono'}" class="${s.theme === 'mono' ? 'selected' : ''}">Monochrome</button></div><div class="brands">${['', ...themes].map((k) => `<button data-theme-id="${k}" class="${s.theme === k ? 'selected' : ''}" aria-pressed="${s.theme === k}">${k ? `<i data-swatch="${k}"></i>` : icon('reset', 23)}${makers[k] || 'Automatic'}</button>`).join('')}</div>
+      <div class="palette-title"><h3>Manufacturer theme · ${s.theme ? 'Locked' : 'Automatic'} / ${makers[$('deck').dataset.theme] || 'Mono'}</h3><button data-open="showcase">Instrument showcase</button><button data-theme-id="mono" aria-pressed="${s.theme === 'mono'}" class="${s.theme === 'mono' ? 'selected' : ''}">Monochrome</button></div><div class="brands">${['', ...themes].map((k) => `<button data-theme-id="${k}" class="${s.theme === k ? 'selected' : ''}" aria-pressed="${s.theme === k}">${k ? `<i data-swatch="${k}" style="--rgb:${swatch(k)};--holo:${swatch(k)}"></i>` : icon('reset', 23)}${makers[k] || 'Automatic'}</button>`).join('')}</div>
       <div class="toolbar"><button data-track class="${s.tracking ? 'selected' : ''}">Follow heading · ${s.tracking ? 'On' : 'Off'}</button><button data-reset>${icon('reset')} Reset view</button>
       <button data-open="log">Flight log</button><button data-open="warnings">Alert history</button>${native ? '<button data-exit>Exit Odyssey</button>' : ''}</div>
       ${s.demo ? examples() : ''}`;
@@ -639,6 +700,7 @@ function open(view, initial) {
     showEdge(s);
     send('edge_panel', { open: true });
   }
+  if (view === 'sync') paint('pip-sync', syncPanel(s.pips, s.pipDraft));
   if (view === 'audio') bindAudio($('modal'), s.assist);
   if (view === 'guidance') paint('guidance-panel', guidancePanel(s.assist, s.prefTab));
   if (view === 'keys')
@@ -706,6 +768,22 @@ function canSend() {
     s.frame.game?.state === 'IN_GAME' &&
     !s.frame.game.menu_open
   );
+}
+function allocate(name) {
+  if (!s.pips.enabled || s.pips.pending || s.demo) return;
+  if (!s.keys.includes(name)) return open('keys', name);
+  if (!canSend()) return notice('Close game menus and return to the cockpit');
+  if (name === 'power_reset') {
+    if (!$('pip-reset')) return;
+    dismiss();
+  }
+  const request = s.pips.start(s, name, () => {
+    notice('No shortcut confirmation · Sync with ship MFD');
+    update();
+  });
+  if (!request) return;
+  send('trigger', request);
+  update();
 }
 function trigger(id, keyboard, hold_ms) {
   if (s.demo) return notice('Demo · Game inputs disabled');
@@ -792,7 +870,7 @@ document.addEventListener('click', (e) => {
   const d = b.dataset,
     container = b.closest('.mfd'),
     side = s.sides[container?.id === 'left' ? 0 : 1];
-  if (b.closest('#key-editor,.alert-row')) return;
+  if (b.closest('#key-editor,.alert-row,#showcase')) return;
   if (d.edge) {
     if (d.edge === 'windows' && (s.edge.enabled || s.edge.testing)) send('set_edge', { enabled: false });
     if (d.edge === 'keep') send('set_edge', { enabled: true });
@@ -801,6 +879,21 @@ document.addEventListener('click', (e) => {
   }
   if ('pin' in d) return send('pin_display', { id: d.pin });
   if ('rescan' in d) return send('displays');
+  if ('pipKeys' in d) return open('keys', 'weapons_up');
+  if ('pipSync' in d) return open('sync');
+  if ('pipReset' in d)
+    return s.keys.includes('power_reset') ? open('resetPower') : open('keys', 'power_reset');
+  if (d.allocate) return allocate(d.allocate);
+  if (d.adjustPip && $('pip-sync')) {
+    editPips(s.pipDraft, d.adjustPip);
+    return paint('pip-sync', syncPanel(s.pips, s.pipDraft));
+  }
+  if ('savePips' in d && $('pip-sync') && s.pips.sync(s.pipDraft)) {
+    dismiss();
+    save();
+    update();
+    return notice('Power estimates updated · No input sent');
+  }
   if (d.open) return open(d.open);
   if (s.recorder.handle(s, d)) return update();
   if (d.choice) {
@@ -937,7 +1030,14 @@ document.addEventListener('click', (e) => {
     return trigger(d.quick);
   }
   if ('close' in d) return dismiss();
-  if ('exit' in d) return send('exit');
+  if ('exit' in d) {
+    if ($('deck').dataset.motion === 'reduced') return send('exit');
+    if (s.exiting) return;
+    s.exiting = true;
+    $('deck').inert = true;
+    $('deck').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 125, fill: 'forwards' });
+    return setTimeout(() => send('exit'), 132);
+  }
   if ('full' in d) {
     if (s.displays?.pinned && !s.displays.bypassed) return open('displays');
     if (native) send('fullscreen');
@@ -1089,6 +1189,13 @@ window.odyssey = (event, data) => {
     if (native) armAudio();
     if (s.configError) notice('Check key bindings in Settings');
   }
+  if (event === 'power_result') {
+    const result = s.pips.result(data);
+    if (!result) return;
+    if (result.changed) save();
+    if (result.message) notice(result.message);
+    return update();
+  }
   if (event === 'keys') {
     s.keyConfig = data;
     s.keys = data.keys;
@@ -1125,6 +1232,7 @@ window.odyssey = (event, data) => {
       cancelInputs();
       feedback.reset();
       s.layoutId = null;
+      s.pips.invalidate();
     }
     if (!connected || changed) {
       s.lastResult = null;
@@ -1134,6 +1242,7 @@ window.odyssey = (event, data) => {
     Object.assign(s, {
       connected,
       enabled: connected && (data.enabled ?? s.enabled),
+      powerEpoch: data.powerEpoch,
       canArm: data.canArm,
       canSend: data.canSend,
       sdkStatus: data.sdkStatus,

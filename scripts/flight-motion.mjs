@@ -2,6 +2,7 @@
 // 60 Hz. This records browser callbacks, not physical display scanout.
 import { chromium } from 'playwright-core';
 import { serve } from './preview.mjs';
+import defaults from '../web/keys.json' with { type: 'json' };
 import { preview } from '../web/stations.js';
 import assert from 'node:assert/strict';
 const { server, url } = await serve();
@@ -16,6 +17,17 @@ try {
   p.on('pageerror', (e) => errors.push(e.message));
   await p.addInitScript(() => {
     window.ipc = { postMessage() {} };
+    const levels = { min: 0, max: 6, current: 4 };
+    localStorage.setItem(
+      'odyssey',
+      JSON.stringify({
+        cockpit: {
+          allocations: {
+            class_orig_600i: { weapons: levels, engines: levels, shields: levels },
+          },
+        },
+      }),
+    );
   });
   await p.goto(url);
   await p.waitForSelector('#left .body');
@@ -23,10 +35,15 @@ try {
   frame.header = { sequence: 1 };
   frame.game = { state: 'IN_GAME' };
   delete frame.pips;
-  await p.evaluate((frame) => {
-    window.frame = frame;
-    window.odyssey('init', { frame, demo: false, connected: true, session: 22 });
-  }, frame);
+  await p.evaluate(
+    ({ frame, bindings }) => {
+      window.frame = frame;
+      const keyConfig = { enabled: true, bindings, keys: Object.keys(bindings).filter((id) => bindings[id]) };
+      window.odyssey('init', { frame, keyConfig, windows: true, demo: false, connected: true, session: 22 });
+    },
+    { frame, bindings: defaults },
+  );
+  assert.equal(await p.locator('#left .pip-lamps .lit').count(), 12);
   await p.waitForFunction(
     () =>
       document.querySelector('#gl').dataset.loaded ||

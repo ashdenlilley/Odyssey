@@ -171,7 +171,11 @@ export function demoTrip(v, t) {
 }
 // Two composited planes of streaks behind the hull. No route bearing is inferred.
 export function tunnel(el, moving) {
-  if (moving !== el.classList.contains('moving') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (
+    moving !== el.classList.contains('moving') &&
+    !el.closest('[data-motion="reduced"],[data-effects="reduced"]') &&
+    !matchMedia('(prefers-reduced-motion: reduce)').matches
+  ) {
     el.animate(
       [{ filter: 'brightness(1)' }, { filter: 'brightness(2.8)', offset: 0.28 }, { filter: 'brightness(1)' }],
       { duration: 730 },

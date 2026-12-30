@@ -24,6 +24,8 @@ try {
   );
   const render = async (name) => {
     await page.mouse.move(0, 0);
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(350);
     await page.screenshot({ path: 'screenshots/' + name + '.png' });
     console.log(
       name,

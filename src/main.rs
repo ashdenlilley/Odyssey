@@ -166,6 +166,14 @@ fn resource(path: &str, models: &Models) -> Response<Cow<'static, [u8]>> {
             "text/css",
             Cow::Borrowed(include_bytes!("../web/recorder.css")),
         ),
+        "/instruments.css" => (
+            "text/css",
+            Cow::Borrowed(include_bytes!("../web/instruments.css")),
+        ),
+        "/showcase.css" => (
+            "text/css",
+            Cow::Borrowed(include_bytes!("../web/showcase.css")),
+        ),
         "/models.json" => (
             "application/json",
             Cow::Owned(serde_json::to_vec(&models.keys().collect::<Vec<_>>()).unwrap()),
@@ -209,12 +217,9 @@ enum Command {
         enabled: bool,
         session: u64,
     },
-    Trigger {
-        name: String,
-        keyboard: bool,
-        hold_ms: Option<u32>,
-        session: u64,
-    },
+    Trigger(Trigger),
+    #[serde(skip)]
+    PowerReleased(Result<(), String>),
     SaveKeys {
         settings: Value,
     },
@@ -241,6 +246,69 @@ enum Command {
     EdgeWake,
     Fullscreen,
     Exit,
+}
+
+#[derive(Deserialize)]
+struct Trigger {
+    name: String,
+    keyboard: bool,
+    hold_ms: Option<u32>,
+    session: u64,
+    #[serde(rename = "powerId")]
+    power_id: Option<u32>,
+    #[serde(rename = "powerEpoch")]
+    power_epoch: Option<u64>,
+}
+
+impl Trigger {
+    fn is_power(&self) -> bool {
+        self.power_id.is_some()
+            || self.power_epoch.is_some()
+            || controls::PowerKey::for_action(&self.name).is_some()
+    }
+
+    fn power_key(&self) -> Result<(controls::PowerKey, u64), String> {
+        if !self.keyboard || self.hold_ms.is_some() || self.power_id.is_none() {
+            return Err("Invalid power shortcut".into());
+        }
+        let gesture = controls::PowerKey::for_action(&self.name).ok_or("Unknown power shortcut")?;
+        Ok((gesture, self.power_epoch.ok_or("Missing cockpit context")?))
+    }
+
+    fn start_power(
+        &self,
+        controls: &controls::Controls,
+        link: Option<&telemetry::Link>,
+        wake: &tao::event_loop::EventLoopProxy<Command>,
+    ) -> Result<Option<controls::PowerHold>, String> {
+        let (gesture, epoch) = self.power_key()?;
+        let live = link
+            .and_then(|l| l.power_guard(self.session, epoch))
+            .ok_or("Power requires an active cockpit")?;
+        match gesture {
+            controls::PowerKey::Tap => controls.trigger(&self.name).map(|()| None),
+            controls::PowerKey::Hold => {
+                let wake = wake.clone();
+                controls
+                    .hold_power(&self.name, live, move |result| {
+                        let _ = wake.send_event(Command::PowerReleased(result));
+                    })
+                    .map(Some)
+            }
+        }
+    }
+
+    // A successful result means a complete Windows input chord. Only the
+    // player or actual game telemetry can establish the resulting pip count.
+    fn power_result(&self, result: Result<(), String>) -> Value {
+        json!({
+            "powerId": self.power_id,
+            "session": self.session,
+            "name": self.name,
+            "ok": result.is_ok(),
+            "error": result.err(),
+        })
+    }
 }
 
 fn emit(view: &WebView, event: &str, data: Value) {
@@ -446,6 +514,8 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     let mut link: Option<telemetry::Link> = None;
+    let mut holding: Option<(Trigger, controls::PowerHold)> = None;
+    let power_wake = ui.clone();
     let mut skip_startup = env::args_os().any(|arg| arg == "--demo");
     let start_link = move |secret, port, sdk_actions| {
         let wake = ui.clone();
@@ -455,6 +525,15 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
     };
     event_loop.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
+        if matches!(
+            event,
+            Event::UserEvent(
+                Command::Ready | Command::Connect { .. } | Command::Demo | Command::SaveKeys { .. }
+            )
+        ) && let Some((_, task)) = &holding
+        {
+            task.cancel();
+        }
         match event {
             #[cfg(windows)]
             Event::WindowEvent {
@@ -480,7 +559,9 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                 event: WindowEvent::CloseRequested,
                 ..
             }
-            | Event::UserEvent(Command::Exit) => {
+            | Event::UserEvent(Command::Exit)
+            | Event::LoopDestroyed => {
+                drop(holding.take());
                 *flow = ControlFlow::Exit;
             }
             Event::UserEvent(cmd) => match cmd {
@@ -611,13 +692,37 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                         emit(&web, "profile", user.snapshot());
                     }
                 }
-                Command::Trigger {
+                Command::Trigger(request) if request.is_power() => {
+                    let result = if holding.is_some() {
+                        Err("Wait for the current power hold to finish".into())
+                    } else {
+                        request.start_power(&controls, link.as_ref(), &power_wake)
+                    };
+                    match result {
+                        Ok(Some(task)) => holding = Some((request, task)),
+                        other => emit(
+                            &web,
+                            "power_result",
+                            request.power_result(other.map(|_| ())),
+                        ),
+                    }
+                }
+                Command::PowerReleased(result) => {
+                    if let Some((request, _)) = holding.take() {
+                        emit(&web, "power_result", request.power_result(result));
+                    }
+                }
+                Command::Trigger(Trigger {
                     name,
                     keyboard,
                     hold_ms,
                     session,
-                } => {
+                    ..
+                }) => {
                     let result = match &link {
+                        _ if keyboard && holding.is_some() => {
+                            Err("Wait for the current power hold to finish".into())
+                        }
                         Some(l) if l.active_session() == Some(session) => {
                             if keyboard {
                                 controls.trigger(&name)
@@ -770,6 +875,49 @@ mod tests {
             serde_json::from_str::<Command>(r#"{"cmd":"trigger","name":"gear","keyboard":true}"#)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn power_shortcuts_require_an_id_and_cockpit_and_cannot_request_arbitrary_holds() {
+        let data = json!({"cmd":"trigger","name":"weapons_min","keyboard":true,"powerId":1,
+            "session":2,"powerEpoch":3});
+        let parse = |v| match serde_json::from_value::<Command>(v).unwrap() {
+            Command::Trigger(trigger) => trigger,
+            _ => panic!("expected trigger"),
+        };
+        let request = parse(data.clone());
+        assert!(request.is_power());
+        assert_eq!(request.power_key(), Ok((controls::PowerKey::Hold, 3)));
+        assert_eq!(
+            request.power_result(Ok(())),
+            json!({"powerId":1,"session":2,"name":"weapons_min","ok":true,"error":null})
+        );
+        let failed = request.power_result(Err("Focus lost".into()));
+        assert_eq!(failed["ok"], false);
+        assert_eq!(failed["error"], "Focus lost");
+        for patch in [
+            json!({"powerEpoch":null}),
+            json!({"powerId":null}),
+            json!({"keyboard":false}),
+            json!({"hold_ms":10000}),
+            json!({"name":"gear"}),
+        ] {
+            let mut bad = data.clone();
+            bad.as_object_mut()
+                .unwrap()
+                .extend(patch.as_object().unwrap().clone());
+            let rejected = parse(bad);
+            assert!(rejected.is_power());
+            assert!(rejected.power_key().is_err());
+        }
+        for id in [json!(-1), json!(1.5), json!("2"), json!(4294967296u64)] {
+            let mut bad = data.clone();
+            bad["powerId"] = id;
+            assert!(serde_json::from_value::<Command>(bad).is_err());
+        }
+        assert!(serde_json::from_value::<Command>(json!({"cmd":"power_released"})).is_err());
+        let regular = parse(json!({"cmd":"trigger","name":"gear","session":2,"keyboard":true}));
+        assert!(!regular.is_power());
     }
     #[test]
     fn library_survives_installs_without_shadowing_legacy_when_empty() {

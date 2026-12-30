@@ -34,8 +34,33 @@ struct Cockpit {
     auto_quantum: bool,
     night: bool,
     brightness: u8,
+    #[serde(default)]
+    quality: RenderQuality,
+    #[serde(default)]
+    reduce_motion: bool,
+    #[serde(default)]
+    reduce_effects: bool,
     context: String,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    allocations: std::collections::BTreeMap<String, std::collections::BTreeMap<String, PipLevel>>,
     layouts: std::collections::BTreeMap<String, Layout>,
+}
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct PipLevel {
+    min: u8,
+    max: u8,
+    // F8 invalidates counts while preserving calibrated limits.
+    current: Option<u8>,
+}
+
+#[derive(Clone, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum RenderQuality {
+    Eco,
+    #[default]
+    Standard,
+    High,
 }
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -68,6 +93,28 @@ impl Cockpit {
         let label = |s: &String| !s.is_empty() && s.len() <= 96 && !s.chars().any(char::is_control);
         matches!(self.brightness, 40 | 55 | 70 | 85)
             && matches!(self.context.as_str(), "off" | "auto" | "suggest")
+            && self.allocations.len() <= 512
+            && self.allocations.iter().all(|(ship, rows)| {
+                ship.strip_prefix("class_")
+                    .or_else(|| ship.strip_prefix("name_"))
+                    .is_some_and(|key| {
+                        (1..=96).contains(&key.len())
+                            && key.bytes().all(|b| {
+                                b.is_ascii_lowercase()
+                                    || b.is_ascii_digit()
+                                    || matches!(b, b'_' | b'-')
+                            })
+                    })
+                    && !rows.is_empty()
+                    && rows.iter().all(|(id, row)| {
+                        matches!(id.as_str(), "weapons" | "engines" | "shields")
+                            && row.min < row.max
+                            && row.max <= 32
+                            && row
+                                .current
+                                .is_none_or(|count| (row.min..=row.max).contains(&count))
+                    })
+            })
             && self.layouts.len() <= 256
             && self.layouts.iter().all(|(id, l)| {
                 label(id)
@@ -660,6 +707,29 @@ mod tests {
           }}
         });
         profile.save(prefs.clone()).unwrap();
+        // A pre-rendering profile keeps its brightness, controls and per-ship layout.
+        let legacy = Profile::load(&dir).snapshot();
+        prefs["cockpit"]["quality"] = json!("standard");
+        prefs["cockpit"]["reduceMotion"] = json!(false);
+        prefs["cockpit"]["reduceEffects"] = json!(false);
+        assert_eq!(legacy["settings"]["cockpit"], prefs["cockpit"]);
+        prefs["cockpit"]["reduceMotion"] = json!(true);
+        prefs["cockpit"]["reduceEffects"] = json!(true);
+        for level in ["eco", "high"] {
+            prefs["cockpit"]["quality"] = json!(level);
+            profile.save(prefs.clone()).unwrap();
+            let fresh = Profile::load(&dir).snapshot();
+            assert_eq!(fresh["settings"]["cockpit"], prefs["cockpit"]);
+        }
+        for (option, value) in [
+            ("quality", json!("ultra")),
+            ("reduceMotion", json!(1)),
+            ("reduceEffects", json!("true")),
+        ] {
+            let mut invalid = prefs.clone();
+            invalid["cockpit"][option] = value;
+            assert!(profile.save(invalid).is_err());
+        }
         let mut invalid = prefs.clone();
         invalid["cockpit"]["brightness"] = json!(0);
         assert!(profile.save(invalid).is_err());
@@ -678,6 +748,39 @@ mod tests {
         );
         assert_eq!(restored["assist"]["silent"], prefs["assist"]["silent"]);
         assert_eq!(restored, &profile.snapshot()["settings"]);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn ship_allocations_persist_only_valid_counts_and_reset_limits() {
+        let dir = folder("ship_pips");
+        let mut profile = Profile::load(&dir);
+        let mut prefs = settings();
+        prefs["cockpit"] = json!({
+            "autoQuantum":true,"night":false,"brightness":55,"context":"auto","layouts":{},
+            "allocations":{
+                "class_orig_600i":{"weapons":{"min":1,"max":6,"current":3},"shields":{"min":0,"max":4,"current":null}},
+                "class_aegs_idris_p":{"engines":{"min":0,"max":15,"current":12}}
+            }
+        });
+        profile.save(prefs.clone()).unwrap();
+        let saved = &prefs["cockpit"]["allocations"];
+        for bad in [
+            json!({"class_a":{"weapons":{"min":1,"max":5,"current":0}}}),
+            json!({"class_a":{"shields":{"min":0,"max":6,"current":7}}}),
+            json!({"class_a":{"engines":{"min":4,"max":4,"current":4}}}),
+            json!({"class_a":{"weapons":{"min":1,"max":33,"current":7}}}),
+            json!({"class_a":{"coolers":{"min":0,"max":4,"current":1}}}),
+            json!({"class_../":{"weapons":{"min":0,"max":5,"current":2}}}),
+        ] {
+            let mut invalid = prefs.clone();
+            invalid["cockpit"]["allocations"] = bad;
+            assert!(profile.save(invalid).is_err());
+        }
+        assert_eq!(
+            &Profile::load(&dir).snapshot()["settings"]["cockpit"]["allocations"],
+            saved
+        );
         let _ = fs::remove_dir_all(dir);
     }
 

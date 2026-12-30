@@ -1,4 +1,4 @@
-# Odyssey 0.6.4-beta.1
+# Odyssey 0.6.5
 
 Odyssey is a free cockpit companion for Star Citizen Alpha 5.0 on a Windows gaming PC with a 2560 × 720 Corsair Xeneon Edge. It is an independent fan project. RSI and Cloud Imperium Games do not support or endorse it.
 
@@ -20,11 +20,22 @@ Choose the folder containing your GLBs during Setup to import an existing collec
 1. Read the [Edge Direct setup and recovery guide](docs/edge-direct.md) before sharing a device. With Odyssey closed, install usbipd-win if needed. If you skipped the Setup component, use `.\Edge-Direct.ps1 -DownloadInstall` in Administrator PowerShell in the Odyssey folder. For offline installation from the portable ZIP, use `.\Edge-Direct.ps1 -Install`.
 2. Open **Start → Odyssey → Set up Edge Direct (Beta)** or run `.\Edge-Direct.ps1 -Configure` in the portable folder. Choose **S**, verify the Edge’s USB bus ID and confirm the device in the administrator window. Keep the original bus ID for removal.
 3. Launch Odyssey, select the Edge under **Settings → Enforce display**, then open **Touch input → Test Edge Direct**. In the 30-second preview, drag two fingers and check the dots. Lift both fingers and click **Keep Edge Direct** with the mouse. Closing the panel or letting the timer expire cancels the trial.
-4. With the ship parked, bring Star Citizen to the foreground. Check page taps, scrolling, ship rotation, steering and the game menus. This beta still needs [physical Edge and in-game verification](docs/validation-0.6.4-beta.1.md).
+4. With the ship parked, bring Star Citizen to the foreground. Check page taps, scrolling, ship rotation, steering and the game menus. Edge Direct still needs [physical Edge and in-game verification](docs/validation-0.6.5.md).
 
 To return to ordinary touch, use the mouse to choose **Touch input → Windows**. Closing Odyssey also releases the touchscreen, leaving the saved preference intact. USB sharing persists until you undo it. See [removing Odyssey](#removing-odyssey).
 
+## Hybrid power management
+
+Open **Settings → Key bindings → Power pips**. Existing profiles keep their shortcuts, including empty assignments. To use the 13 supplied bindings, select **Power defaults**, check that **Keyboard shortcuts** is on, then choose **Save changes**. This leaves General bindings alone. New installations start with the [5.0 defaults](docs/bindings.md#power-allocation).
+
+From a live cockpit, open **Power Management → Sync** on either MFD. Match each system’s current count and limits to the ship and tap **Save estimates**. Use **+**, **−**, **Max** or **Min** to adjust weapons, thrusters and shields. One press sends one command. See the [power guide](docs/controls.md#hybrid-power-management) for reset and resynchronisation.
+
+Odyssey saves estimates per reported ship variant. Recalling one never sends inputs. Star Citizen 5.0 reports on/off states but no allocation counts. Sync again after changes outside Odyssey or whenever the two displays differ.
+
 ## Cockpit features
+
+- **Settings → Instrument showcase** previews all 20 themes with isolated Power, Configuration and Diagnostics controls. Each power pip has one continuous bar. The live 5.0 telemetry feed reports system switches and drive status without per-system pip counts.
+- **Settings → Cockpit → Display** offers Eco, Standard and High rendering, plus separate **Reduce motion** and **Reduce effects** controls. Standard is the default. Try Eco first if the game and WebView compete for GPU time.
 
 - **Master mode** cycles the ship’s mode from the lower left of the projection, the LAND and quantum strips, and the gunner toolbar. Use the advertised SDK action or assign the same **Cycle Master Mode (Short Press)** shortcut in the game and **Settings → Key bindings**.
 - **All doors**, **Door locks** and **Item ports** each have one toggle. Door readings come from the ship. The SDK does not report item port position.
@@ -102,7 +113,7 @@ The game can supply a bubble, two shield faces or four faces. The **Hull** readi
 
 | Display | What the live app shows |
 | --- | --- |
-| Power Management | Weapons, Thrusters, Shield, Quantum, Radar, Life support, Coolers. Quantum displays the drive state. Power plant, gravity and emitters appear above. Tap an enabled switch or icon to send its mapped action. Only Demo has simulated pips. |
+| Power Management | Weapons, Thrusters, Shield, Quantum, Radar, Life support, Coolers. Quantum displays the drive state. Power plant, gravity and emitters appear above. Tap an enabled switch or icon to send its mapped action. Windows also shows estimated pip counts for the first three systems after Sync. |
 | Self Status, Shields | Ship, protection, health, available weapon settings and countermeasure counts |
 | Configuration, IFCS | Vehicle, HUD, gunnery and available flight-assist settings. Dashed switches are read-only. |
 | Weapon Config | Current preset, weapon readiness and membership in that preset |
@@ -135,11 +146,11 @@ A class such as `ORIG_600i` maps to `orig_600i.glb`. The Idris-P also matches th
 
 The Rust host reads the local game service through CIG's [5.0 SDK](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/). The desktop app sends no telemetry to an external service. Replay samples stay in memory. **Save locally** in LOG stores a limited session history on this device, including place and objective names. Use LOG to clear it. Windows can save the game telemetry passphrase separately for this account. Disconnect by selecting **Use demo** or exiting. Loss of fresh telemetry removes readings and disables live controls. No telemetry event presses a key. The app sends a single action only on user input and does not retry rejected actions.
 
-Press Win+R and open `%LOCALAPPDATA%\Odyssey`, or use **User → Open profile.cmd** in the portable folder. The version-independent [user profile](docs/controls.md) stores port, SDK preference, MFD pages, theme, heading, guidance and alert options in `settings.json`, shortcuts in `controls.json` and the display pin and touch source in `display.json`. `telemetry.dpapi` is the optional Windows-protected secret for this user and port. Keep the profile in place across upgrades. When moving to another PC, copy only preferences and re-enter the passphrase. Choose the new display if needed. Keep personal models and credentials out of source control. For this private build, send support or privacy questions to the project maintainer through the original Odyssey workspace conversation. Never include a passphrase or a live telemetry dump in a public report.
+Press Win+R and open `%LOCALAPPDATA%\Odyssey`, or use **User → Open profile.cmd** in the portable folder. The version-independent [user profile](docs/controls.md) stores port, SDK preference, MFD pages, per-variant pip estimates, theme, heading, guidance and alert options in `settings.json`, shortcuts in `controls.json` and the display pin and touch source in `display.json`. `telemetry.dpapi` is the optional Windows-protected secret for this user and port. Keep the profile in place across upgrades. When moving to another PC, copy only preferences and re-enter the passphrase. Choose the new display if needed. Keep personal models and credentials out of source control. For this private build, send support or privacy questions to the project maintainer through the original Odyssey workspace conversation. Never include a passphrase or a live telemetry dump in a public report.
 
 ## Build and verify
 
-See [0.6.4-beta.1 validation and hardware checks](docs/validation-0.6.4-beta.1.md). The executable contains the frontend, 38 spoken cues, three alert tones and fonts. Rust owns the window, indexed model file access, gRPC connection, stale-frame checks, actions and Windows input. The embedded WebView2 UI uses Three.js, the meshoptimizer decoder and a custom normal/depth shader. The renderer combines static geometry per ship, renders the 840 × 538 cockpit and 1120 × 538 landing views with supersampled hulls and avoids idle redraws. The host wakes on new telemetry and sends the newest view if the UI falls behind. No Node server is needed for desktop use.
+See [0.6.5 validation and hardware checks](docs/validation-0.6.5.md). The executable contains the frontend, 38 spoken cues, three alert tones and fonts. Rust owns the window, indexed model file access, gRPC connection, stale-frame checks, actions and Windows input. The embedded WebView2 UI uses Three.js, the meshoptimizer decoder and a custom normal/depth shader. The renderer combines static geometry per ship, renders the 840 × 538 cockpit and 1120 × 538 landing views with supersampled hulls and avoids idle redraws. The host wakes on new telemetry and sends the newest view if the UI falls behind. No Node server is needed for desktop use.
 
 Use current stable Rust with the MSVC build tools on Windows, Node 24 or newer, npm, Git and `protoc` on PATH. From the source folder run the following commands.
 
@@ -152,7 +163,7 @@ cargo build --release --locked
 
 Run `target/release/odyssey.exe` on Windows or `target/release/odyssey` on macOS. The manual Windows workflow in `.github/workflows/windows.yml` produces an MSVC build with documentation and notices. The per-user installer uses NSIS and `scripts/odyssey.nsi`. The supplied portable build was cross-compiled for x86_64-pc-windows-gnullvm and includes the matching x64 WebView2 loader. It is unsigned. Neither live Windows input nor a physical Xeneon Edge was available for this build's checks.
 
-The local development preview uses `npm run preview` and serves simulated data on the loopback interface. It uses `ODYSSEY_MODELS` or the home directory's `Developer/SCmodels`. The browser test harness needs local Google Chrome. Run `npm test` for touch, display and simulated IPC checks, `npm run models` to exercise the GLB catalog, `npm run clearance` for hull-to-glass fit, and `npm run render` for a native-resolution screenshot. Run `npm run motion` to measure animated WebGL submissions at 2560 × 720 in hardware-accelerated Chrome with the Arrow, 600i, Polaris, pilot and, when available, Idris-P. This uses a simulated 20 Hz stream and measures browser timing. Physical panel and in-game frame rates can differ. Rust tests use CIG's local mock game service. The reference captures used for comparison are linked in the documentation.
+Run `npm run showcase` to capture every style in Chrome or `npm run showcase:export` to generate a standalone, offline instrument preview under `dist/`. The local development preview uses `npm run preview` and serves simulated data on the loopback interface. It uses `ODYSSEY_MODELS` or the home directory's `Developer/SCmodels`. The browser test harness needs local Google Chrome. Run `npm test` for touch, display and simulated IPC checks, `npm run models` to exercise the GLB catalog, `npm run clearance` for hull-to-glass fit, and `npm run render` for a native-resolution screenshot. Run `npm run motion` to measure animated WebGL submissions at 2560 × 720 in hardware-accelerated Chrome with the Arrow, 600i, Polaris, pilot and, when available, Idris-P. This uses a simulated 20 Hz stream and measures browser timing. Physical panel and in-game frame rates can differ. Rust tests use CIG's local mock game service. The reference captures used for comparison are linked in the documentation.
 
 The taskbar icon and Settings mark share the original vector source in `assets/odyssey.svg`. Run `npm run icons` with Chrome to regenerate Windows icons. On macOS this also produces the app icon using `iconutil`.
 

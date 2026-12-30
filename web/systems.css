@@ -13,17 +13,17 @@
 }
 :is(.network-badge, .perf-link, .perf-chart)[data-level='0'],
 :is(.gun-state, .weapon-mark)[data-state='ready'] {
-  --signal: #76edd1;
+  --signal: var(--safe);
 }
 :is(.network-badge, .perf-link, .perf-chart)[data-level='1'],
 :is(.gun-state, .weapon-mark)[data-state='blocked'] {
-  --signal: #ffca72;
+  --signal: var(--warn);
 }
 :is(.network-badge, .perf-link, .perf-chart)[data-level='2'] {
-  --signal: #ff877c;
+  --signal: var(--danger);
 }
 :is(.gun-state, .weapon-mark)[data-state='off'] {
-  --signal: #abb3c4;
+  --signal: var(--offline);
 }
 
 #weapon-markers {

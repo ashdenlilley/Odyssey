@@ -1,9 +1,10 @@
-//! Windows keyboard bindings for individual player-initiated taps.
+//! Windows keyboard bindings for individual player-initiated taps and
+//! fixed-duration power allocation holds.
 //! The shortcut map is validated before use, including edits made in Settings.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fs, io::Write, path::Path};
+use std::{collections::BTreeMap, fs, io::Write, path::Path, sync::mpsc, thread::JoinHandle};
 
 type Chords = BTreeMap<String, String>;
 
@@ -18,9 +19,72 @@ const EXTRA: &str = "
     operator_mode target_next target_previous target_clear
     weapon_group_next weapon_group_previous
     shield_front shield_aft shield_left shield_right shield_top shield_bottom shield_reset
-    power_reset weapons_up weapons_down engines_up engines_down shields_up shields_down
     coolers_up coolers_down life_support_up life_support_down radar_up radar_down
     quantum_up quantum_down tractors_up tractors_down";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerKey {
+    Tap,
+    Hold,
+}
+
+impl PowerKey {
+    // The renderer can request a named action, never a hold duration or
+    // a series of key presses. Durations are determined here even if the
+    // user assigns a different chord to the long press.
+    pub fn for_action(name: &str) -> Option<Self> {
+        match name.split_once('_')? {
+            ("weapons" | "engines" | "shields", "up" | "down") | ("power", "reset") => {
+                Some(Self::Tap)
+            }
+            ("weapons" | "engines" | "shields", "min" | "max") => Some(Self::Hold),
+            _ => None,
+        }
+    }
+}
+
+// The worker exists only for the life of a single 600 ms press. Aborting
+// wakes it immediately. On shutdown join it before Tao terminates the process.
+pub struct PowerHold {
+    cancel: mpsc::Sender<()>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl PowerHold {
+    pub fn cancel(&self) {
+        let _ = self.cancel.send(());
+    }
+}
+
+impl Drop for PowerHold {
+    fn drop(&mut self) {
+        self.cancel();
+        if let Some(thread) = self.worker.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+#[cfg(any(windows, test))]
+fn wait_for_release(
+    cancel: &mpsc::Receiver<()>,
+    live: impl Fn() -> bool,
+    duration: std::time::Duration,
+) -> Result<(), String> {
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + duration;
+    loop {
+        if !live() {
+            return Err("Power hold interrupted. Check the game and sync pips.".into());
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match cancel.recv_timeout(remaining.min(Duration::from_millis(15))) {
+            Err(mpsc::RecvTimeoutError::Timeout) if remaining.is_zero() => return Ok(()),
+            Err(mpsc::RecvTimeoutError::Timeout) => (),
+            _ => return Err("Power hold cancelled. Sync pips with the game.".into()),
+        }
+    }
+}
 
 // A one-way shortcut cannot safely stand in for a toggle. Keep these only
 // for older Odyssey versions sharing the same controls.json.
@@ -179,11 +243,51 @@ impl Controls {
         let keys = self.bindings.get(action).ok_or("Shortcut not configured")?;
         #[cfg(windows)]
         {
-            win::send(keys)
+            win::send(keys, None)
         }
         #[cfg(not(windows))]
         {
             let _ = keys;
+            Err("Shortcuts require Windows".into())
+        }
+    }
+
+    pub fn hold_power(
+        &self,
+        action: &str,
+        live: impl Fn() -> bool + Send + 'static,
+        done: impl FnOnce(Result<(), String>) + Send + 'static,
+    ) -> Result<PowerHold, String> {
+        if PowerKey::for_action(action) != Some(PowerKey::Hold) {
+            return Err("Invalid power hold".into());
+        }
+        let keys = self.bindings.get(action).ok_or("Shortcut not configured")?;
+        #[cfg(windows)]
+        {
+            use std::time::{Duration, Instant};
+            let keys = keys.clone();
+            let (cancel, rx) = mpsc::channel();
+            let requested = Instant::now();
+            let worker = std::thread::Builder::new()
+                .name("power-hold".into())
+                .spawn(move || {
+                    if requested.elapsed() > Duration::from_millis(200)
+                        || !live()
+                        || rx.try_recv() != Err(mpsc::TryRecvError::Empty)
+                    {
+                        return done(Err("Power command expired".into()));
+                    }
+                    done(win::send(&keys, Some((&rx, &live))));
+                })
+                .map_err(|e| e.to_string())?;
+            Ok(PowerHold {
+                cancel,
+                worker: Some(worker),
+            })
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (keys, live, done);
             Err("Shortcuts require Windows".into())
         }
     }
@@ -317,7 +421,42 @@ mod win {
         }
     }
 
-    pub(super) fn send(keys: &[u16]) -> Result<(), String> {
+    // Only key-up records for the successfully pressed prefix are retained.
+    // Releasing these on cancellation must also work after Alt+Tab. Never
+    // activate another window or send a replacement key-down during cleanup.
+    struct Releases<'a>(&'a [INPUT]);
+    impl Releases<'_> {
+        fn finish(&mut self) -> Result<(), String> {
+            if self.0.is_empty() {
+                return Ok(());
+            }
+            // SAFETY: The caller builds this slice from the reverse-order
+            // KEYUP suffix of a validated, live INPUT buffer.
+            let sent = unsafe {
+                SendInput(
+                    self.0.len() as u32,
+                    self.0.as_ptr(),
+                    size_of::<INPUT>() as i32,
+                )
+            };
+            self.0 = &self.0[sent as usize..];
+            if self.0.is_empty() {
+                Ok(())
+            } else {
+                Err("Windows could not release the shortcut. Check the keys and sync pips.".into())
+            }
+        }
+    }
+    impl Drop for Releases<'_> {
+        fn drop(&mut self) {
+            // Best effort for a partial release or unwinding during a hold.
+            let _ = self.finish();
+        }
+    }
+
+    type Hold<'a> = (&'a std::sync::mpsc::Receiver<()>, &'a dyn Fn() -> bool);
+
+    pub(super) fn send(keys: &[u16], hold: Option<Hold<'_>>) -> Result<(), String> {
         // SAFETY: Only observe the foreground window. Never activate a game.
         let hwnd = unsafe { GetForegroundWindow() };
         if !is_game(hwnd) {
@@ -347,8 +486,13 @@ mod win {
             });
         }
         // SAFETY: Every union above holds a KEYBDINPUT. The buffer is alive
-        // throughout SendInput and contains one chord in one ordered batch.
-        unsafe {
+        // throughout SendInput. Short taps still use one ordered batch.
+        let count = if hold.is_some() {
+            keys.len()
+        } else {
+            keys.len() * 2
+        };
+        let sent = unsafe {
             for i in (0..keys.len()).rev() {
                 let mut up = events[i];
                 up.Anonymous.ki.dwFlags |= KEYEVENTF_KEYUP;
@@ -362,22 +506,33 @@ mod win {
                     return Err("Release held shortcut keys and modifiers".into());
                 }
             }
+            if let Some((cancel, live)) = hold
+                && (!live() || cancel.try_recv() != Err(std::sync::mpsc::TryRecvError::Empty))
+            {
+                return Err("Power command cancelled".into());
+            }
             if !is_game(hwnd) || GetForegroundWindow() != hwnd {
                 return Err("Star Citizen lost focus".into());
             }
-            let count = events.len() as u32;
-            let size = size_of::<INPUT>() as i32;
-            let sent = SendInput(count, events.as_ptr(), size);
-            if sent < count {
-                // A short write can leave modifiers down. Only release the
-                // pressed prefix, never retry a key-down or follow focus.
-                let held = sent.min(count - sent);
-                if held > 0 && is_game(hwnd) && GetForegroundWindow() == hwnd {
-                    let ups = &events[(count - held) as usize..];
-                    SendInput(held, ups.as_ptr(), size);
-                }
-                return Err("Windows did not accept the complete shortcut".into());
-            }
+            SendInput(count as u32, events.as_ptr(), size_of::<INPUT>() as i32) as usize
+        };
+        let down = sent.min(events.len() - sent);
+        let mut releases = Releases(&events[events.len() - down..]);
+        if sent != count {
+            releases.finish()?;
+            return Err("Windows did not accept the complete shortcut".into());
+        }
+        if let Some((cancel, live)) = hold {
+            let result = super::wait_for_release(
+                cancel,
+                || {
+                    // SAFETY: Only compare the original handle. Never restore focus.
+                    live() && unsafe { GetForegroundWindow() == hwnd }
+                },
+                std::time::Duration::from_millis(600),
+            );
+            releases.finish()?;
+            return result;
         }
         Ok(())
     }
@@ -430,6 +585,68 @@ mod tests {
         assert!(c.trigger("doors").is_err());
         assert_eq!(c.settings(), Controls::load(&path).unwrap().settings());
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn pip_chords_are_editable_independently_of_other_taps_and_holds() {
+        let path = profile();
+        let mut controls = Controls::load(&path).unwrap();
+        for (name, key) in [("weapons", 0x74), ("engines", 0x75), ("shields", 0x76)] {
+            for (kind, gesture, keys) in [
+                ("up", PowerKey::Tap, vec![key]),
+                ("down", PowerKey::Tap, vec![0xa4, key]),
+                ("max", PowerKey::Hold, vec![key]),
+                ("min", PowerKey::Hold, vec![0xa4, key]),
+            ] {
+                let id = format!("{name}_{kind}");
+                assert_eq!(PowerKey::for_action(&id), Some(gesture));
+                assert_eq!(controls.bindings[&id], keys);
+            }
+        }
+        assert_eq!(PowerKey::for_action("power_reset"), Some(PowerKey::Tap));
+        assert_eq!(controls.bindings["power_reset"], [0x77]);
+        for invalid in [
+            "power",
+            "gear_max",
+            "engines_min_max",
+            "weapons",
+            "coolers_up",
+        ] {
+            assert_eq!(PowerKey::for_action(invalid), None);
+        }
+        controls
+            .save(
+                &path,
+                json!({"bindings":{"weapons_max":"LCtrl+J","engines_down":"","power_reset":"F12"}}),
+            )
+            .unwrap();
+        let next = Controls::load(&path).unwrap();
+        assert_eq!(next.bindings["weapons_max"], [0xa2, 0x4a]);
+        assert_eq!(next.bindings["weapons_up"], [0x74]);
+        assert!(!next.bindings.contains_key("engines_down"));
+        assert_eq!(next.bindings["engines_min"], [0xa4, 0x75]);
+        assert_eq!(next.bindings["power_reset"], [0x7b]);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn power_hold_expires_or_aborts_on_lost_focus_or_shutdown() {
+        use std::time::Duration;
+        let (cancel, rx) = mpsc::channel();
+        assert!(wait_for_release(&rx, || true, Duration::from_millis(1)).is_ok());
+        let long = Duration::from_secs(60);
+        assert!(wait_for_release(&rx, || false, long).is_err());
+        cancel.send(()).unwrap();
+        assert!(wait_for_release(&rx, || true, long).is_err());
+        let (report, result) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            report.send(wait_for_release(&rx, || true, long)).unwrap();
+        });
+        drop(PowerHold {
+            cancel,
+            worker: Some(worker),
+        });
+        assert!(result.try_recv().unwrap().is_err());
     }
 
     #[test]

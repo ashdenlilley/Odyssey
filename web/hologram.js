@@ -5,11 +5,12 @@ import { LandingProjection } from './landing-projection.js';
 import { Countermeasures } from './countermeasures.js';
 import { Heading } from './heading.js';
 import { FlightEffects } from './flight-effects.js';
+import { displayLight, ProjectorLight } from './projector-light.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
-// This is the exact center viewport in the 2560 × 720 layout. Resolve four
-// normal/depth samples into each displayed pixel, independent of OS scaling.
+// Exact centre viewport for the 2560 × 720 layout. Standard and High
+// resolve four normal/depth samples per display pixel. Eco resolves one.
 const WIDTH = 840;
 const HEIGHT = 538;
 const ELEVATION = Math.PI / 4;
@@ -50,6 +51,10 @@ export function projector(buffer) {
       normals: { value: buffer.texture },
       depth: { value: buffer.depthTexture },
       hue: { value: new T.Vector3(0.33, 0.63, 1) },
+      supersample: { value: true },
+      linearPass: { value: false },
+      emission: { value: 1 },
+      detail: { value: true },
       px: { value: new T.Vector2(1 / buffer.width, 1 / buffer.height) },
       localFromClip: { value: new T.Matrix4() },
       response: { value: new T.Vector4(1, 0, 0, 0) },
@@ -63,15 +68,18 @@ export function projector(buffer) {
       uniform sampler2D normals, depth;
       uniform mat4 localFromClip;
       uniform vec3 hue;
+      uniform bool supersample,linearPass,detail;
+      uniform float emission;
       uniform vec2 px, shake, aft, bow;
       uniform vec4 response;
       varying vec2 st;
+      ${displayLight}
       float edge(vec2 uv,vec3 center,float z){
         vec3 b=texture2D(normals,uv).rgb;
         float dz=abs(texture2D(depth,uv).r-z);
         return clamp(length(b-center)*1.28+max(0.,dz-.0014)*150.,0.,1.);
       }
-      vec4 sampleHull(vec2 uv){
+      vec4 sampleHull(vec2 uv,vec3 pigment){
         vec4 c=texture2D(normals,uv);
         if(c.a<.5) return vec4(0.);
         float z=texture2D(depth,uv).r;
@@ -83,44 +91,44 @@ export function projector(buffer) {
         float rim=1.-abs(n.z);
         vec4 p=localFromClip*vec4(vec3(uv,z)*2.-1.,1.);
         vec3 local=p.xyz/p.w;
-        float contour=abs(fract(local.y*49.+.5)-.5);
-        float scan=(1.-smoothstep(.0,.13,contour))*rim;
-        float laser=clamp(.76*e+scan*.29+rim*rim*.37,0.,1.);
+        float contour=abs(fract(local.y*44.+.5)-.5);
+        float scan=detail ? (1.-smoothstep(.0,.14,contour))*rim : 0.;
+        float laser=clamp((supersample?.76:.56)*e+scan*.28+rim*rim*.31,0.,1.);
         float led=pow(max(0.,dot(n,normalize(vec3(-.46,.57,.68)))),46.);
         float glint=pow(max(0.,dot(n,normalize(vec3(.38,.48,.78)))),55.);
-        float light=key*.24+rim*rim*.26+led*.19+glint*.18;
-        // Preserve amber and red warnings. For cool hulls add a cyan/ice
-        // spectral line at the lit edges and use the manufacturer in shadow.
-        vec3 ice=mix(hue,vec3(.18,.97,1.),.70*smoothstep(.1,.55,hue.b-hue.r));
-        vec3 ink=mix(hue,ice,clamp(.04+light*1.85+laser,0.,1.));
-        ink=mix(ink,vec3(.93,1.,1.),laser*laser*.88);
-        float alpha=clamp(.17+light*1.21+laser*.83,.0,1.);
-        float radiance=clamp(.082+light*1.32+laser,.0,1.);
-        if(c.a<.9){
-          float streak=smoothstep(.26,.31,n.y)*(1.-smoothstep(.32,.48,n.y));
-          ink=hue*(.14+rim*.84+streak*.27)+vec3(.83,.97,1.)*(led*.8+min(e*.15,.44));
-          radiance=1.;
-          alpha=1.;
-        }
+        // A cool return on sky-facing facets and a neutral diffraction
+        // core on hard edges. Keep the hull's warning tint in the midtones.
+        vec3 ice=mix(pigment,vec3(.02,.73,1.),.45*smoothstep(.1,.55,hue.b-hue.r));
+        vec3 edgeTint=mix(ice,vec3(.88,.98,1.),.36);
+        float light=.011+.095*key*key+.11*rim*rim+.072*scan;
+        float specular=.18*led+.12*glint;
+        vec3 radiance=ice*light+edgeTint*(specular+laser*laser*1.36)+pigment*laser*.15;
+        float alpha=clamp(.17+light*1.65+specular+laser*.83,.0,1.);
         // Warm bow-to-stern sweep on entry. Cool reverse sweep on exit.
         if(response.z!=0.) {
           float t=abs(response.z);
           float trail=1.-smoothstep(.04,.34,abs(sign(response.z)*local.z+.63-1.27*(1.-t)));
           vec3 glow=response.z>0.?vec3(1.,.47,.18):vec3(.28,.79,1.);
-          ink+=glow*(rim*.65+laser*.52)*trail*t;
+          radiance+=glow*(rim*.42+laser*.6)*trail*t;
         }
-        return vec4(ink*radiance,alpha);
+        return vec4(radiance,alpha);
       }
       void main(){
         vec2 a=px*.5;
         vec2 b=vec2(a.x,-a.y);
-        vec2 uv=st-px*(shake*3.5+aft*response.w*6.);
-        vec4 hull=sampleHull(uv-a)+sampleHull(uv+a)+sampleHull(uv-b)+sampleHull(uv+b);
+        vec2 pixel=px*(supersample?2.:1.);
+        vec2 uv=st-pixel*(shake*1.75+aft*response.w*3.);
+        vec3 pigment=sRGBTransferEOTF(vec4(hue,1.)).rgb;
+        vec4 hull;
+        if(supersample){
+          hull=.25*(sampleHull(uv-a,pigment)+sampleHull(uv+a,pigment)+
+                    sampleHull(uv-b,pigment)+sampleHull(uv+b,pigment));
+        }else hull=sampleHull(uv,pigment);
         // Aggregate gunfire has no individual gun position or aim vector.
         // A brief forward discharge at the projected bow follows bank and yaw.
         float spark=0.;
         if(response.w>0.) {
-          vec2 p=(st-bow)*.5/px;
+          vec2 p=(st-bow)/pixel;
           vec2 ray=-aft/max(.001,length(aft));
           float t=dot(p,ray);
           float lateral=length(p-ray*t);
@@ -130,9 +138,12 @@ export function projector(buffer) {
           spark=response.w*(1.6*bloom+streak);
         }
         if(hull.a==0. && spark<.004) discard;
-        float lines=.94+.06*sin(gl_FragCoord.y*2.295);
-        hull.rgb=mix(hull.rgb,vec3(1.,.18,.07)*hull.a,.78*response.y);
-        gl_FragColor=(vec4(hull.rgb*lines*.25,hull.a*.25)+vec4(1.,.69,.31,1.)*spark)*response.x;
+        float lines=detail ? .93+.07*sin(gl_FragCoord.y*2.295) : 1.;
+        hull.rgb=mix(hull.rgb,vec3(1.,.05,.01)*hull.a,.78*response.y);
+        vec4 light=vec4(hull.rgb*lines,hull.a)+vec4(1.,.43,.08,1.)*spark;
+        light.rgb*=emission*response.x;
+        light*=response.x;
+        gl_FragColor=linearPass?light:toDisplay(light);
       }`,
   });
 }
@@ -140,7 +151,7 @@ export function projector(buffer) {
 // An undersampled return from the far skin gives the translucent hull real
 // parallax. Share the baked positions and normals, never redraw the millions
 // of triangles in a capital ship to get this second layer.
-function hullPoints(ship, hue) {
+function hullPoints(ship, { hue, linearPass, emission }) {
   const source = ship.geometry;
   const count = source.attributes.position.count;
   const indices = new Uint32Array(Math.min(count, 48000));
@@ -154,7 +165,7 @@ function hullPoints(ship, hue) {
     depthTest: false,
     depthWrite: false,
     blending: T.AdditiveBlending,
-    uniforms: { hue },
+    uniforms: { hue, linearPass, emission },
     vertexShader: `
       varying float power;
       void main() {
@@ -166,9 +177,12 @@ function hullPoints(ship, hue) {
     fragmentShader: `
       varying float power;
       uniform vec3 hue;
+      uniform bool linearPass;
+      uniform float emission;
       void main() {
         vec2 d=gl_PointCoord*2.-1.;
-        gl_FragColor=vec4(hue,power*max(0.,1.-dot(d,d)));
+        vec3 point=linearPass ? hue*hue*.29 : hue;
+        gl_FragColor=vec4(point,power*emission*max(0.,1.-dot(d,d)));
       }`,
   });
   const layer = new T.Points(points, material);
@@ -273,10 +287,11 @@ export class Hologram {
     this.exhaust = new BoostResponse();
     this.jetTint = new T.Vector3(0.04, 0.48, 1);
     this.feedback = new FlightEffects();
+    this.quality = 'standard';
+    this.reduceEffects = this.reduceMotion = false;
+    this.bloom = 10;
     this.reduced = matchMedia('(prefers-reduced-motion: reduce)');
-    this.reduced.addEventListener('change', () => {
-      if (this.jet && (this.exhaust.target || this.exhaust.level)) this.refresh();
-    });
+    this.reduced.addEventListener('change', () => this.applyMotion());
     this.message = message;
     // Long lens keeps proportions legible while separating near and far glass.
     this.camera = new T.PerspectiveCamera(
@@ -302,7 +317,7 @@ export class Hologram {
         depthTexture: new T.DepthTexture(2 * WIDTH, 2 * HEIGHT),
       }));
       this.shader = projector(rt);
-      this.glass = new ShieldGlass(WIDTH, HEIGHT, rt.texture);
+      this.glass = new ShieldGlass(WIDTH, HEIGHT, rt.texture, this.shader.uniforms);
       this.bursts = new Countermeasures();
       this.pass.add(this.glass.object, this.bursts);
       this.pass.add(new T.Mesh(new T.PlaneGeometry(2, 2), this.shader));
@@ -311,6 +326,50 @@ export class Hologram {
     }
     this.gestures();
     this.restorePose();
+  }
+  get still() {
+    return this.reduceMotion || this.reduced.matches;
+  }
+  applyMotion() {
+    if (this.still) {
+      this.previewStart = null;
+      this.bursts?.clearBursts();
+      this.heading.set(this.heading.target, performance.now(), true);
+      if (this.landingView) this.landingView.duration = 0;
+    }
+    this.refresh();
+  }
+  setOptics({
+    quality = 'standard',
+    reduceEffects = false,
+    reduceMotion = false,
+    emission = 1,
+    bloom = 10,
+    hot = [255, 121, 109],
+    low = [255, 196, 119],
+  } = {}) {
+    if (!this.shader) return;
+    const u = this.shader.uniforms;
+    const exposure = T.MathUtils.clamp(emission, 0.5, 1.5);
+    if (this.reduceMotion !== reduceMotion) {
+      this.reduceMotion = reduceMotion;
+      this.applyMotion();
+    }
+    const opticsKey = [quality, reduceEffects, exposure, bloom, hot, low].join('/');
+    if (this.opticsKey === opticsKey) return;
+    this.opticsKey = opticsKey;
+    this.glass.material.uniforms.critical.value.fromArray(hot).multiplyScalar(1 / 255);
+    this.glass.material.uniforms.warning.value.fromArray(low).multiplyScalar(1 / 255);
+    this.reduceEffects = reduceEffects;
+    this.quality = quality;
+    this.bloom = bloom;
+    u.emission.value = exposure;
+    u.detail.value = !reduceEffects && quality !== 'eco';
+    if (this.pointLayer) this.pointLayer.visible = u.detail.value;
+    if (reduceEffects) this.bursts.clearBursts();
+    if (!this.landingMode) this.resizeTarget(WIDTH, HEIGHT);
+    this.landingView?.invalidate();
+    this.refresh();
   }
   getPose() {
     const { tilt, yaw, roll, zoom, landYaw, landTilt } = this;
@@ -392,8 +451,14 @@ export class Hologram {
       this.profile = profile;
       this.ship = ship;
       this.scene.add(this.ship);
-      this.pointLayer = hullPoints(ship, this.shader.uniforms.hue);
-      this.jet = new Boost(profile.nozzles, this.jetTint, this.buffer.depthTexture);
+      this.pointLayer = hullPoints(ship, this.shader.uniforms);
+      this.pointLayer.visible = this.shader.uniforms.detail.value;
+      this.jet = new Boost(
+        profile.nozzles,
+        this.jetTint,
+        this.buffer.depthTexture,
+        this.shader.uniforms.supersample,
+      );
       this.pass.add(this.pointLayer, this.jet);
       this.pose = null;
       this.message.textContent = '';
@@ -409,7 +474,7 @@ export class Hologram {
     this.jetTint.fromArray(theme).multiplyScalar(1 / 255);
     const changed = this.glass?.update(shields, theme);
     const tint = rgb.join();
-    const turning = this.heading.set(heading, performance.now(), this.reduced.matches);
+    const turning = this.heading.set(heading, performance.now(), this.still);
     if (this.tint === tint && (this.landingMode || (!changed && !turning))) return;
     if (this.tint !== tint) {
       this.tint = tint;
@@ -432,7 +497,7 @@ export class Hologram {
       if (this.jet) this.jet.visible = false;
       this.landingView ??= new LandingProjection();
       if (
-        !this.landingView.request(mode, heightMeters, performance.now(), this.reduced.matches, location) &&
+        !this.landingView.request(mode, heightMeters, performance.now(), this.still, location) &&
         this.landingMode
       )
         return;
@@ -443,7 +508,10 @@ export class Hologram {
     this.refresh();
   }
   resizeTarget(width, height) {
-    this.buffer.setSize(2 * width, 2 * height);
+    const scale = this.quality === 'eco' ? 1 : 2;
+    this.shader.uniforms.supersample.value = scale === 2;
+    if (this.buffer.width !== width * scale || this.buffer.height !== height * scale) this.pose = null;
+    this.buffer.setSize(scale * width, scale * height);
     this.shader.uniforms.px.value.set(1 / this.buffer.width, 1 / this.buffer.height);
   }
   capture(target, camera, rotation) {
@@ -453,6 +521,7 @@ export class Hologram {
     // a cached profile or offset it from the measured reference line.
     this.shader.uniforms.response.value.set(1, 0, 0, 0);
     this.shader.uniforms.shake.value.set(0, 0);
+    this.shader.uniforms.linearPass.value = false;
     this.ship.rotation.copy(rotation);
     this.ship.position.set(0, 0, 0);
     this.ship.scale.setScalar(1);
@@ -485,7 +554,7 @@ export class Hologram {
       feedback,
       session,
       performance.now(),
-      this.reduced.matches || !!this.landingMode,
+      this.still || this.reduceEffects || !!this.landingMode,
     );
     const cleared = (!vehicle || this.feedback.id !== scope) && this.exhaust.clear();
     if (Array.isArray(theme)) this.jetTint.fromArray(theme).multiplyScalar(1 / 255);
@@ -499,7 +568,8 @@ export class Hologram {
     if (
       this.landingMode ||
       !this.ship ||
-      this.reduced.matches ||
+      this.still ||
+      this.reduceEffects ||
       !this.bursts.deploy(kind, performance.now())
     )
       return false;
@@ -509,7 +579,7 @@ export class Hologram {
   // One opt-in inspection orbit. Never inject synthetic attitude into the
   // telemetry interpolator or change the user's manual camera settings.
   previewOrbit() {
-    if (this.landingMode || !this.ship || this.reduced.matches) return false;
+    if (this.landingMode || !this.ship || this.still) return false;
     this.previewStart = performance.now();
     this.refresh();
     return true;
@@ -536,7 +606,7 @@ export class Hologram {
         roll = this.roll;
       if (this.previewStart != null) {
         const phase = (now - this.previewStart) / 4800;
-        if (phase >= 1 || this.reduced.matches) this.previewStart = null;
+        if (phase >= 1 || this.still) this.previewStart = null;
         else {
           const arc = T.MathUtils.smoothstep(phase, 0, 1) * Math.PI * 2;
           yaw -= arc;
@@ -547,12 +617,12 @@ export class Hologram {
       this.glass.labels(yaw, Math.sin(tilt) < 0);
       const copies = document.querySelectorAll('.echo');
       const newCopy = Array.from(copies).some((c) => c.projection !== this.pose);
-      const boost = this.jet?.update(this.exhaust, now, this.reduced.matches);
+      const boost = this.jet?.update(this.exhaust, now, this.still || this.reduceEffects);
       const reacting = this.feedback.apply(
         now,
         this.shader.uniforms,
         this.glass.material.uniforms,
-        this.reduced.matches,
+        this.still || this.reduceEffects,
       );
       const burst = this.bursts.update(now) || boost || reacting;
       // One projection for all three displays. Only a newly opened MFD
@@ -599,6 +669,7 @@ export class Hologram {
       prev.energy === this.feedback.energy &&
       prev.shieldPower === this.feedback.shieldPower &&
       prev.tint === this.tint &&
+      prev.opticsKey === this.opticsKey &&
       prev.glass === this.glass.key
     )
       return false;
@@ -631,7 +702,12 @@ export class Hologram {
       this.renderSurface(this.camera);
     }
     // A health or theme change can reuse the previous normal/depth pass.
-    this.engine.render(this.pass, this.camera);
+    const scatter = this.shader.uniforms.detail.value && this.bloom > 0;
+    this.shader.uniforms.linearPass.value = scatter;
+    if (scatter) {
+      this.light ??= new ProjectorLight(this.engine, WIDTH, HEIGHT);
+      this.light.draw(this.engine, this.pass, this.camera, this.bloom, this.quality === 'high');
+    } else this.engine.render(this.pass, this.camera);
     this.pose = {
       tilt,
       yaw,
@@ -642,6 +718,7 @@ export class Hologram {
       shieldPower: this.feedback.shieldPower,
       thrust: this.exhaust.level,
       tint: this.tint,
+      opticsKey: this.opticsKey,
       glass: this.glass.key,
     };
     return true;

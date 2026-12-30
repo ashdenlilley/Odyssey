@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { displayLight } from './projector-light.js';
 
 // CIG face order in ship space. The camera looks towards the bow (-Z).
 const angles = [0, Math.PI, -Math.PI / 2, Math.PI / 2];
@@ -128,22 +129,28 @@ function plates(count) {
   mesh.setAttribute('surface', new T.Float32BufferAttribute(surface, 3));
   mesh.setIndex(indices);
   mesh.computeVertexNormals();
-  return { mesh, width: count === 1 ? 10 : (span * radius) / 2 };
+  return { mesh, width: (span * radius) / 2 };
 }
 
-function material(width, height, hull) {
+function material(width, height, hull, { linearPass, emission, detail }) {
   return new T.ShaderMaterial({
     side: T.DoubleSide,
     transparent: true,
     depthWrite: false,
     depthTest: false,
     uniforms: {
+      linearPass,
+      emission,
+      detail,
+      divisions: { value: 20 },
       hull: { value: hull },
       charges: { value: new T.Vector4() },
       wave: { value: new T.Vector4(0, 0, 0, 0) },
       fracture: { value: new T.Vector4(0, 0, 0, 0) },
       energy: { value: 1 },
       tint: { value: new T.Vector3() },
+      critical: { value: new T.Vector3(1, 0.475, 0.427) },
+      warning: { value: new T.Vector3(1, 0.769, 0.467) },
       halfSize: { value: new T.Vector2(0, halfHeight) },
       center: { value: new T.Vector2(width / 2, height / 2) },
     },
@@ -167,8 +174,10 @@ function material(width, height, hull) {
     fragmentShader: `
       uniform vec2 halfSize,center;
       uniform sampler2D hull;
-      uniform vec3 tint;
-      uniform float energy;
+      uniform vec3 tint,critical,warning;
+      uniform float energy,emission,divisions;
+      uniform bool linearPass,detail;
+      ${displayLight}
       varying vec3 eye,n;
       varying vec2 local;
       varying float charge, pulse, split;
@@ -177,10 +186,10 @@ function material(width, height, hull) {
         return 1./(1.+f*f);
       }
       void main(){
-        // Round and polish the corners of each curved plate. Bevel width is
-        // in ship units, with a minimum anti-aliasing footprint in pixels.
-        vec2 delta=abs(local)-halfSize+0.024;
-        float d=0.024-length(max(delta,0.))-min(max(delta.x,delta.y),0.);
+        // Chamfer the two open ends. A single bubble has no end seam.
+        vec2 inset=halfSize-abs(local);
+        if(divisions>79.) inset.x=1.;
+        float d=min(min(inset.x,inset.y),(inset.x+inset.y-.021)*.7071);
         float aa=max(.001,fwidth(d));
         float coverage=smoothstep(0.,aa,d);
         float bevel=1.-smoothstep(.0,.017,d);
@@ -193,17 +202,19 @@ function material(width, height, hull) {
         float fresnel=pow(1.-clamp(dot(view,N),0.,1.),3.);
         vec3 R=reflect(-view,N);
         float vertical=local.y/halfSize.y;
-        vec3 hue=charge<.505 ? vec3(1.,.225,.14) : charge<.845 ? vec3(1.,.62,.19) : tint;
+        vec3 hue=charge<.505 ? critical : charge<.845 ? warning : tint;
         // Reflected light strips, a polished raised edge and a recessed
         // secondary lip give the transparent plate two distinct interfaces.
         float sx=R.x-.19*R.z;
         float soft=lobe(sx+.58,.14)+.66*lobe(sx-.70,.15);
         float strip=lobe(sx+.67,.024)+lobe(sx-.61,.016);
         float window=lobe(R.z+.71-.14*R.x,.12);
-        float reflected=.24*soft+.25*strip+.37*fresnel+.14*window;
+        float reflected=.19*soft+.36*fresnel+.13*window;
+        if(detail) reflected+=.24*strip;
         float strength=.23+.77*charge;
-        vec3 pearl=mix(hue,vec3(.86,1.,1.),.67);
-        vec3 light=mix(hue,vec3(.78,.98,1.),.28);
+        hue=sRGBTransferEOTF(vec4(hue,1.)).rgb;
+        vec3 pearl=mix(hue,vec3(.89,.97,1.),.68);
+        vec3 light=mix(hue,vec3(.72,.94,1.),.19);
         float flash=.5+.35*R.x+.25*R.z;
         float lip=lobe(d-.006,max(.001,aa*.42));
         float polished=rim*(.60+flash)+inner*.41+lip*.26+bevel*.22;
@@ -220,14 +231,34 @@ function material(width, height, hull) {
         vec2 sampleUV=.5+lookup/(2.*center);
         vec2 blur=1.1/center;
         vec2 alt=vec2(blur.x,-blur.y);
-        vec4 image=(texture2D(hull,sampleUV-blur)+texture2D(hull,sampleUV+blur)+
-                    texture2D(hull,sampleUV-alt)+texture2D(hull,sampleUV+alt))*.25;
-        float ghost=image.a*(.12+.21*abs(image.g-.5));
+        float ghost=0.;
+        if(detail){
+          vec4 image=(texture2D(hull,sampleUV-blur)+texture2D(hull,sampleUV+blur)+
+                      texture2D(hull,sampleUV-alt)+texture2D(hull,sampleUV+alt))*.25;
+          ghost=image.a*(.05+.10*abs(image.g-.5));
+        }
         float caustic=lobe(abs(vertical)-.86+.04*R.x,.04);
-        vec3 color=hue*(.48+.21*vertical)+pearl*(reflected+polished);
-        color+=light*(.27*lines+.29*circles+ghost+caustic*.26);
+        vec3 color=hue*(.110+.072*vertical)+pearl*(reflected*reflected*.96+polished*polished*1.32);
+        color+=light*(.065*lines+.061*circles+ghost+caustic*.138);
         float alpha=.22+.075*vertical+.12*abs(vertical)+reflected+.49*fresnel;
         alpha+=.51*bevel+.38*rim+.19*inner+.21*caustic+.30*ghost;
+        // Surface-space charge scale. Each face has equal divisions and
+        // the uncharged portion stays visibly hollow, even in monochrome.
+        float x=(local.x/halfSize.x*.5+.5)*divisions;
+        float filled=clamp(charge*divisions-floor(x),0.,1.);
+        float track=abs(local.y-halfSize.y+.029);
+        float mask=1.-smoothstep(.003,.003+aa,track);
+        float cells=1.-smoothstep(.30,.45,abs(fract(x)-.5));
+        float ticks=cells*mask*smoothstep(.009,.023,d);
+        color+=light*ticks*(.08+.77*filled);
+        alpha+=.60*ticks;
+        if(charge<.845){
+          float hatch=abs(fract((local.x-local.y)*33.)-.5);
+          float caution=(1.-smoothstep(.08,.18,hatch))*smoothstep(.036,.05,d);
+          if(charge>=.505)caution*=1.-smoothstep(.054,.067,d);
+          color+=hue*caution*.37;
+          alpha+=.23*caution;
+        }
         // The packet supplies a face, never an impact coordinate. Spread
         // loss over the full plate and sweep recharge from bottom to top.
         if(pulse>0.) {
@@ -253,14 +284,18 @@ function material(width, height, hull) {
           alpha+=edge*.6;
           strength*=mix(1.,.16+.84*step(side,split),4.*split*(1.-split));
         }
-        gl_FragColor=vec4(color,coverage*strength*energy*clamp(alpha,.15,.97));
+        // Premultiply naturally via normal alpha blending in the linear
+        // target. The direct path needs display conversion before blending.
+        color*=emission;
+        float opacity=coverage*strength*energy*clamp(alpha,.15,.97);
+        gl_FragColor=vec4(linearPass?color:toDisplay(vec4(color,1.)).rgb,opacity);
       }`,
   });
 }
 
 export class ShieldGlass {
-  constructor(width, height, hull) {
-    this.material = material(width, height, hull);
+  constructor(width, height, hull, optics) {
+    this.material = material(width, height, hull, optics);
     this.object = new T.Mesh(new T.BufferGeometry(), this.material);
     this.object.visible = false;
     this.key = '';
@@ -283,6 +318,7 @@ export class ShieldGlass {
       const { mesh, width } = plates(this.count);
       this.object.geometry = mesh;
       u.halfSize.value.x = width;
+      u.divisions.value = 80 / this.count;
     }
     u.tint.value.fromArray(rgb).multiplyScalar(1 / 255);
     for (let i = 0; i < levels.length; i++) u.charges.value.setComponent(i, levels[i] / 100);

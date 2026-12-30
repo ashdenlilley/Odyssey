@@ -221,6 +221,51 @@ async fn loading_between_games_revokes_old_controls_even_when_the_ui_misses_it()
 }
 
 #[tokio::test]
+async fn power_holds_cannot_follow_the_player_to_another_ship_or_a_menu() {
+    let mut next = pilot_frame();
+    next.header.as_mut().unwrap().sequence = 2;
+    next.vehicle
+        .as_mut()
+        .unwrap()
+        .state
+        .as_mut()
+        .unwrap()
+        .class_name = "AEGS_Idris_P".into();
+    let mut menu = next.clone();
+    menu.header.as_mut().unwrap().sequence = 3;
+    menu.game.as_mut().unwrap().menu_open = true;
+    let game = MockServer::builder()
+        .frames([pilot_frame(), next, menu])
+        .interval(Duration::from_millis(150))
+        .passphrase("mock-pilot")
+        .hang()
+        .start()
+        .await;
+    let (link, mut wakes) = connect_with_actions(&game, "mock-pilot", false);
+    let first = wait_for(&link, &mut wakes, |p| p["status"] == "connected").await;
+    let session = first["session"].as_u64().unwrap();
+    let epoch = first["powerEpoch"].as_u64().unwrap();
+    let valid = link.power_guard(session, epoch).unwrap();
+    assert!(valid());
+    assert!(link.power_guard(session + 1, epoch).is_none());
+    let second = wait_for(&link, &mut wakes, |p| p["frame"]["header"]["sequence"] == 2).await;
+    assert_eq!(second["session"], session);
+    assert!(!valid());
+    assert!(link.power_guard(session, epoch).is_none());
+    let next = link
+        .power_guard(session, second["powerEpoch"].as_u64().unwrap())
+        .unwrap();
+    assert!(next());
+    let third = wait_for(&link, &mut wakes, |p| p["frame"]["header"]["sequence"] == 3).await;
+    assert!(!next());
+    assert!(
+        link.power_guard(session, third["powerEpoch"].as_u64().unwrap())
+            .is_none()
+    );
+    assert!(game.counters().trigger_calls.is_empty());
+}
+
+#[tokio::test]
 async fn a_seat_change_blocks_cockpit_input_until_the_new_view_has_been_delivered() {
     let mut turret = pilot_frame();
     turret.header.as_mut().unwrap().sequence = 2;
@@ -252,6 +297,10 @@ async fn a_seat_change_blocks_cockpit_input_until_the_new_view_has_been_delivere
     assert_eq!(second["enabled"], true);
     assert!(second.get("actions").is_none());
     assert!(link.flight_active());
+    assert!(
+        link.power_guard(session, second["powerEpoch"].as_u64().unwrap())
+            .is_none()
+    );
     assert!(game.counters().trigger_calls.is_empty());
 }
 

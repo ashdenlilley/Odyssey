@@ -24,6 +24,20 @@ The table uses the keyboard column of the [Star Citizen 5.0.0 default profile ex
 | Shield power | O | `v_power_toggle_shields` |
 | Cycle Master Mode (Short Press) | Unbound | `v_master_mode_cycle` |
 
+## Power allocation
+
+The [5.0 Flight – Power table](https://github.com/bshehram/starcitizen-moza-hotas/blob/e29c5346b8500a8cc08421b62150f304f44092c8/reference/SC_KEYBINDS_DATABASE_v5.0.md#L625-L637) distinguishes a short step from a held limit command. All four commands per system and **Reset assignments** are editable in **Settings → Key bindings → Power pips**.
+
+| System | Increase (tap) | Decrease (tap) | Maximum (hold) | Minimum (hold) |
+| --- | --- | --- | --- | --- |
+| Weapons | F5 | Left Alt + F5 | F5 | Left Alt + F5 |
+| Thrusters (Engines) | F6 | Left Alt + F6 | F6 | Left Alt + F6 |
+| Shields | F7 | Left Alt + F7 | F7 | Left Alt + F7 |
+
+**Reset assignments** defaults to F8. All allocation commands use the Windows keyboard route. See [calibration and reset](controls.md#hybrid-power-management).
+
+## Other controls
+
 **Unbound** means Star Citizen supplies no default keyboard shortcut. To use a key for one of those commands, assign the same unused chord to that command in the game and in Odyssey. Select the game's toggle bindings for **All doors**, **Door locks** and **Item ports**. Odyssey disregards old one-way shortcuts. The port toggle operates item port locks. The [vehicle telemetry definition](https://github.com/cig-oss/starcitizen-sdk/blob/sc-5.0.5/crates/sc-telemetry-proto/proto/sc/game/telemetry/v1/types.proto#L264-L292) exposes door status only.
 
 **Master mode** has a dedicated control on the ship displays. The default B binding is a long press. A keyboard tap in Odyssey requires a separate short-press binding. Leave this blank to use the SDK action where advertised.

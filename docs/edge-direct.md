@@ -1,4 +1,4 @@
-# Edge Direct BETA · Windows x64 · 0.6.4-beta.1
+# Edge Direct BETA · Windows x64 · 0.6.5
 
 **Windows** is the default touch source. Edge Direct gives Odyssey exclusive access to the Edge’s USB touch controller while it is testing or connected. Windows and every other app lose touch from that controller until Odyssey releases it. The display still shows video. Keep a physical mouse and keyboard available.
 

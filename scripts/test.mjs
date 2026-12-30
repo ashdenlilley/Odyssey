@@ -2,6 +2,7 @@ import { chromium } from 'playwright-core';
 import { mkdir } from 'node:fs/promises';
 import { serve } from './preview.mjs';
 import { sample, identify, themes } from '../web/data.js';
+import { pipAction } from '../web/allocations.js';
 import { pages } from '../web/panels.js';
 import defaults from '../web/keys.json' with { type: 'json' };
 import assert from 'node:assert/strict';
@@ -62,6 +63,22 @@ try {
     await tap('#' + side + ' [data-menu]');
     await tap('#' + side + ' .page-list [data-page="' + name + '"]');
   };
+  // Both faces represent the same allocation regardless of which one is touched.
+  await choose('right', 'Power Management');
+  for (const [side, step, expected] of [
+    ['right', 5, 5],
+    ['left', 1, 1],
+    ['right', 1, 0],
+    ['left', 4, 4],
+  ]) {
+    await tap('#' + side + ' [data-pip="0,' + step + '"]');
+    for (const id of ['left', 'right']) {
+      const column = page.locator('#' + id + ' [data-system="weapons"]');
+      assert.equal(await column.locator('.pip.charged').count(), expected);
+      assert.equal(await column.locator('.pip[aria-pressed="true"]').count(), expected);
+    }
+  }
+  await choose('right', 'Configuration');
   for (const name of pages) {
     await choose('left', name);
     const label = await text('#left');
@@ -78,7 +95,12 @@ try {
       seen.push(...(await keys.evaluateAll((buttons) => buttons.map((b) => b.dataset.quick))));
       for (const key of await keys.all()) await key.tap({ trial: true });
     }
-    assert.deepEqual([...seen, 'master_mode'].sort(), Object.keys(defaults).sort());
+    assert.deepEqual(
+      [...seen, 'master_mode'].sort(),
+      Object.keys(defaults)
+        .filter((k) => !pipAction(k))
+        .sort(),
+    );
     assert.equal(await page.locator('.master-toggle:visible').count(), 1);
     await tap(`#${side} [data-bank=flight]`);
     await tap(`#${side} [data-quick=countermeasures]`);

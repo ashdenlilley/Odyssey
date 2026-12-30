@@ -48,3 +48,42 @@ export class Heading {
     return this.current;
   }
 }
+
+// Moving scale for the forward reticle. Reuse a narrow set of 10° labels
+// either side of the index. Only translate the strip between divisions.
+export function bearingTape(host) {
+  const tape = document.createElement('div');
+  tape.className = 'bearing-tape';
+  tape.setAttribute('aria-hidden', 'true');
+  tape.hidden = true;
+  const strip = document.createElement('div');
+  tape.append(strip);
+  host.append(tape);
+  const labels = Array.from({ length: 7 }, () => {
+    const slot = document.createElement('span');
+    strip.append(slot);
+    return slot;
+  });
+  const heading = new Heading();
+  let frame, last;
+  function draw(at) {
+    const degrees = heading.sample(at);
+    const step = Math.round(degrees / 10);
+    if (last !== step) {
+      last = step;
+      labels.forEach((label, i) => {
+        const d = (((step + i - 3) % 36) + 36) % 36;
+        label.textContent = d % 9 ? String(d * 10).padStart(3, '0') : ['N', 'E', 'S', 'W'][d / 9];
+      });
+    }
+    strip.style.transform = 'translateX(' + (step * 10 - degrees) * 6 + 'px)';
+    frame = heading.active ? requestAnimationFrame(draw) : 0;
+  }
+  return (degrees, still) => {
+    const now = performance.now();
+    if (!heading.set(degrees, now, still)) return;
+    if (frame) cancelAnimationFrame(frame);
+    tape.hidden = heading.target === null;
+    if (!tape.hidden) draw(now);
+  };
+}

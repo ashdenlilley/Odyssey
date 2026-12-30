@@ -1,13 +1,4 @@
-/* Cabin lighting. Keep the warning lane, warning lamps and alert modals at full luminance. */
-#deck {
-  --tempo: 154ms;
-  --line: rgb(var(--rgb)/0.07);
-  --grid: 42px;
-  --sheen: 0.14;
-  --glass-depth:
-    inset 0 1px 1px #edfbff50, inset 0 -2px 2px #bee4ff1c, inset 0 0 13px rgb(var(--rgb)/0.09),
-    0 4px 10px #0003;
-}
+/* Keep the warning lane, lamps and alert modals at full luminance. */
 #deck[data-night='true']
   :is(
     .mfd .body,
@@ -29,162 +20,6 @@
 }
 #deck .body {
   touch-action: pan-y;
-}
-#deck :is(.body, .zone) {
-  border-color: color-mix(in srgb, var(--ice) 25%, transparent);
-  background:
-    var(--optics, none) center / 100% 100% no-repeat padding-box,
-    radial-gradient(ellipse at 0 -25%, rgb(243 252 255 / var(--sheen)), transparent 58%),
-    linear-gradient(116deg, #d3edff06, transparent 32%, #0002 76%, #cfecff05),
-    linear-gradient(90deg, var(--line) 0.6px, transparent 0.6px) 0 0 / var(--grid) var(--grid),
-    linear-gradient(var(--line) 0.6px, transparent 0.6px) 0 0 / var(--grid) var(--grid),
-    var(--surface);
-  box-shadow:
-    inset 0 1px 2px #f0f9ff44,
-    inset 0 -2px 4px rgb(var(--rgb) / 0.14),
-    0 10px 22px #0006;
-}
-#deck[data-theme='orig'] {
-  --radius: 20px;
-  --grid: 56px;
-  --sheen: 0.21;
-  --tempo: 215ms;
-  --display: Exo;
-  --surface: linear-gradient(147deg, #778bb11a, #1119312b 64%, #50689712), #040a17bf;
-}
-#deck[data-theme='orig'] :is(.annunciators .NOMINAL, footer [data-menu]) {
-  color: #e6f3ff;
-  letter-spacing: 0.115em;
-}
-#deck[data-theme='aegs'] {
-  --display: Rajdhani;
-  --radius: 6px;
-  --tempo: 95ms;
-  --grid: 32px;
-}
-#deck[data-theme='aegs'] .annunciators button {
-  border-left: 5px solid currentColor;
-}
-#deck[data-theme='anvl'] {
-  --radius: 8px;
-  --tempo: 125ms;
-  --grid: 48px;
-}
-#deck[data-theme='anvl'] :is(footer, .annunciators) button {
-  font-weight: 800;
-  box-shadow:
-    inset 0 -4px var(--edge),
-    inset 0 2px 1px #efffff32;
-}
-#deck[data-theme='anvl'] .annunciators .NOMINAL {
-  background: repeating-linear-gradient(108deg, transparent 0 8px, var(--dim) 8px 11px);
-}
-#deck[data-theme='rsi'] {
-  --radius: 12px;
-  --grid: 26px;
-  --tempo: 160ms;
-  --surface: linear-gradient(130deg, #14294944 40%, #080f21b3), #020817;
-}
-#deck[data-theme='rsi'] :is(.body, .zone) {
-  outline: 1px solid var(--dull);
-  outline-offset: -6px;
-}
-#deck[data-theme='drak'] {
-  --radius: 5px;
-  --tempo: 80ms;
-  --grid: 82px;
-  --sheen: 0.018;
-  --glass-depth: inset 0 -3px var(--dull);
-}
-#deck[data-theme='drak'] :is(.body, .zone) {
-  background: #100d0aea;
-  box-shadow: inset 3px 0 var(--edge);
-}
-#deck[data-theme='crus'] {
-  --radius: 15px;
-  --sheen: 0.19;
-  --tempo: 175ms;
-  --grid: 72px;
-  --surface: linear-gradient(164deg, #bddeff18, #07112155), #030918;
-}
-#deck[data-theme='crus'] footer button {
-  border-top: 3px solid #fff9;
-  letter-spacing: 0.14em;
-}
-#deck[data-theme='espr'] {
-  --radius: 24px;
-  --grid: 68px;
-  --tempo: 240ms;
-}
-#deck[data-theme='espr'] :is(footer, .annunciators) button {
-  border-radius: 50%/26%;
-  box-shadow:
-    inset 0 0 18px var(--dim),
-    var(--glow);
-}
-#deck[data-theme='vncl'] {
-  --radius: 4px;
-  --grid: 38px;
-  --tempo: 90ms;
-}
-#deck[data-theme='vncl'] :is(.annunciators button, footer button) {
-  clip-path: polygon(0 0, 88% 0, 100% 30%, 100% 100%, 12% 100%, 0 70%);
-  background-color: rgb(var(--rgb) / 0.16);
-}
-#deck[data-theme='misc'] {
-  --grid: 52px;
-  --tempo: 185ms;
-  --radius: 19px;
-}
-#deck[data-theme='argo'] {
-  --grid: 40px;
-  --tempo: 100ms;
-  --radius: 7px;
-}
-#deck[data-theme='banu'] {
-  --grid: 66px;
-  --tempo: 220ms;
-  --radius: 25px;
-}
-#deck[data-theme='cnou'] {
-  --grid: 59px;
-  --tempo: 170ms;
-  --radius: 13px;
-}
-#deck[data-theme='grin'] {
-  --grid: 34px;
-  --tempo: 110ms;
-  --radius: 10px;
-}
-#deck[data-theme='gama'] {
-  --grid: 72px;
-  --tempo: 225ms;
-  --radius: 23px;
-}
-#deck[data-theme='glsn'] {
-  --grid: 54px;
-  --tempo: 115ms;
-  --radius: 8px;
-}
-#deck[data-theme='krig'] {
-  --grid: 39px;
-  --tempo: 155ms;
-  --radius: 11px;
-}
-#deck[data-theme='mrai'] {
-  --grid: 33px;
-  --tempo: 105ms;
-  --radius: 15px;
-}
-#deck[data-theme='tmbl'] {
-  --grid: 31px;
-  --tempo: 85ms;
-  --radius: 6px;
-}
-#deck[data-theme='xian'] {
-  --grid: 60px;
-  --tempo: 245ms;
-  --radius: 26px;
 }
 #deck
   :is(
@@ -401,6 +236,25 @@
 #cockpit-panel {
   display: grid;
   gap: 18px;
+}
+#cockpit-panel:has(.display-options) {
+  gap: 10px;
+}
+#cockpit-panel .display-options + p {
+  font-size: 19px;
+}
+#cockpit-panel .display-options {
+  display: grid;
+  gap: 9px;
+}
+#cockpit-panel .display-options button {
+  height: 58px;
+}
+#cockpit-panel .display-options button span {
+  font-size: 0.84em;
+  letter-spacing: 0.08em;
+  border-inline-start: 1px solid currentColor;
+  padding-inline-start: 10px;
 }
 #cockpit-panel .toolbar span {
   font-size: 22px;

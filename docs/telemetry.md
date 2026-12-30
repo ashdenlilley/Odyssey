@@ -11,7 +11,7 @@ The [RSI telemetry guide](https://developers.robertsspaceindustries.com/sc/sdk/5
 
 ## Reading connection status
 
-In Odyssey 0.6.4-beta.1, **Live** means fresh telemetry is arriving. **Armed** adds an enabled SDK command route and a list of actions from the game. A menu, a loading screen or a missing player can still prevent commands. Open the connection panel to check availability. A connected stream can carry useful data even when the game advertises no actions.
+In Odyssey 0.6.5, **Live** means fresh telemetry is arriving. **Armed** adds an enabled SDK command route and a list of actions from the game. A menu, a loading screen or a missing player can still prevent commands. Open the connection panel to check availability. A connected stream can carry useful data even when the game advertises no actions.
 
 The optional [Edge Direct (Beta)](edge-direct.md) connection is independent of game telemetry. **USB live** under **Settings → Enforce display → Touch input** reports the touchscreen connection. You can test that connection in Demo. Its test contacts only draw dots in the preview. Windows keyboard shortcuts require Star Citizen in front during live gameplay.
 
@@ -38,13 +38,19 @@ Both power pages use Weapons, Thrusters, Shield, Quantum, Radar, Life support an
 
 [Force feedback](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/sc-game-telemetry-v1/messages/forcefeedbackframe/) provides axis resistance and damping. These values have no attitude angles or signed angular rates. **Signals** labels these separately from the compass and shows how long a heading has remained unchanged. **Performance** adds stick shaker and recoil intensity and the optional universe clock. [Actor vitals](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/sc-game-telemetry-v1/messages/actorvitals/) supply an overall health gauge. The pilot displays that gauge and reacts to [downed and death events](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/sc-game-telemetry-v1/messages/gameevent/). No injury sites or limb severities are inferred.
 
+## Hybrid pip estimates
+
+The [5.0 SDK](https://github.com/cig-oss/starcitizen-sdk/releases/tag/sc-5.0.5) provides switches without per-system power levels. Odyssey treats **Sync** values as a local estimate. It updates a count only after a matching command result for the current ship and cockpit. A successful Windows key release cannot confirm the game accepted or had power available for that assignment. See [hybrid power management](controls.md#hybrid-power-management).
+
+The native client checks that the seat context and active session still match before sending a shortcut. A ship or seat change discards pending responses. Losing the foreground window or leaving the cockpit interrupts held keys. The Power page tracks estimates separately from the raw readings used by Diagnostics, Signals and QCK.
+
 ## Checking readings in flight
 
 Tap the connection indicator and choose **Signals**. The frame counter, class ID, selected model file and higher precision numbers come from the latest received frame and local lookup. A changing counter with a fixed value means the received frames contain the same reading to the displayed precision. Signals only displays this data while the dialog is open. It writes no log.
 
 [RSI’s flight instrument schema](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/sc-game-telemetry-v1/messages/vehicleflightinstruments/) supplies a compass bearing in degrees, plus a separate optional quantum fuel fraction from 0 to 1. The cockpit and Flight displays wrap to 000.0° at north. The center meter, Flight and Quantum Travel use the same tank value even without a drive state. Zero is an empty tank. No reading hides the meter. Spool and calibration are separate values.
 
-Power switches supply the state for the interactive controls, subsystem icons and normal on/off status lamps. An illuminated icon has a bright filled background. Dashed outlines mean read-only. A minor or major warning always takes precedence in the warning strip. **Diagnostics** and **Signals** let you compare the reported power switch with the raw cockpit annunciator, which can differ. A keyboard tap alone never changes a live switch on screen.
+Power switches supply the state for the interactive controls, subsystem icons and normal on/off status lamps. An illuminated icon has a bright filled background. A hatched switch is read-only. Dashed pip buttons open key assignment. A minor or major warning always takes precedence in the warning strip. **Diagnostics** and **Signals** let you compare the reported power switch with the raw cockpit annunciator, which can differ. A keyboard tap alone never changes a live switch on screen.
 
 ## Automatic layout
 
@@ -60,7 +66,7 @@ The Rust adapter uses the unmodified [CIG Rust SDK sc-5.0.5](https://github.com/
 
 The game's default 20 Hz stream provides a new frame about every 50 ms. Odyssey wakes the window when a frame, connection change or command result arrives. This removes the previous independent 50 ms polling delay. The actual time from game state to pixels still depends on game sampling, OS scheduling, rendering and the display.
 
-With Follow heading enabled, only the hologram and shield labels interpolate over the shortest arc between bearings. This trades up to one 50 ms sample interval of visual delay for smoother motion. The display snaps to the first sample, a change of at least 45°, a new sample after a gap over 200 ms, or a reduced-motion update. It stops rendering once the final sample is reached. The instruments, alerts and control paths do not use the interpolated reading.
+The compass scale interpolates over the shortest arc between bearings. With Follow heading enabled the hologram and shield labels follow the same rule. This trades up to one 50 ms sample interval of visual delay for smoother motion. The display snaps to the first sample, a change of at least 45°, a new sample after a gap over 200 ms, or a reduced-motion update. It stops rendering once the final sample is reached. The numeric heading, alerts and controls use the original reading.
 
 Only one display wake can be pending for a connection. If the UI falls behind, the next wake delivers the newest state. The adapter sends the action list once per live session. It retains only the latest frame, current contract details, action list and last command result. Short-lived events can pass between display refreshes.
 
@@ -72,6 +78,6 @@ Direct controls use only names supplied by the current session's `ListTriggerabl
 
 ## Verification
 
-Run `cargo test --locked telemetry::` after building the web assets. The tests use CIG's loopback mock server and synthetic frames. They check authentication, optional fields, face ordering, burst coalescing, frozen and silent streams, recovery, tap and hold dispatch, rejection, and contract revisions. The mock cannot verify a particular installed game patch, cockpit or physical display. See the [beta validation and hardware checks](validation-0.6.4-beta.1.md).
+Run `cargo test --locked telemetry::` after building the web assets. The tests use CIG's loopback mock server and synthetic frames. They check authentication, optional fields, face ordering, burst coalescing, frozen and silent streams, recovery, tap and hold dispatch, rejection, and contract revisions. The mock cannot verify a particular installed game patch, cockpit or physical display. See the [beta validation and hardware checks](validation-0.6.5.md).
 
 This is an independent companion for Star Citizen. RSI and Cloud Imperium Games do not support or endorse it. The SDK's developer terms and notice accompany Odyssey in `LICENSE-CIG` and `NOTICE`.

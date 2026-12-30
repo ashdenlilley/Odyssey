@@ -93,6 +93,22 @@ try {
   await tap('[data-open=cockpit]');
   await shot('options');
   await check('options');
+  const choice = (key) => `[data-choice="${key}"]`;
+  const savedDisplay = () =>
+    page.evaluate(() => window.messages.filter((m) => m.cmd === 'save_settings').at(-1).settings.cockpit);
+  assert.equal(await el(choice('quality.standard')).getAttribute('aria-pressed'), 'true');
+  for (const key of ['reduceMotion', 'reduceEffects']) {
+    assert.equal(await el(choice(key)).getAttribute('aria-pressed'), 'false');
+    await tap(choice(key));
+    assert.equal((await savedDisplay())[key], true);
+  }
+  for (const level of ['eco', 'high', 'standard']) {
+    await tap(choice('quality.' + level));
+    assert.equal((await savedDisplay()).quality, level);
+    assert.equal(await el(choice('quality.' + level)).getAttribute('aria-pressed'), 'true');
+  }
+  await check('display preferences');
+  for (const key of ['reduceMotion', 'reduceEffects']) await tap(choice(key));
   await tap('[data-choice="night"]');
   await tap('[data-choice="brightness"]');
   await tap('[data-choice="tab.keys"]');

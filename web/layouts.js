@@ -1,3 +1,4 @@
+import { allocationProfiles } from './allocations.js';
 import { commands } from './quick.js';
 import { pages } from './panels.js';
 import { esc, icon } from './graphics.js';
@@ -14,6 +15,7 @@ const contexts = {
 };
 const baseKeys = ['countermeasures', 'noise', 'landing_request', 'gear', 'lights', 'ping'];
 const basePages = ['Power Management', 'Configuration', 'Flight', 'QCK', 'Self Status', 'LOG'];
+const qualityLevels = ['eco', 'standard', 'high'];
 const only = (v, set, base, n) =>
   Array.isArray(v) ? [...new Set(v.filter((k) => set.includes(k)))].slice(0, n) : [...base];
 // Keep existing toggle slots and unrelated pins in place. A second legacy
@@ -75,7 +77,11 @@ export function cockpitOptions(raw = {}) {
     autoQuantum: raw?.autoQuantum !== false,
     night: !!raw?.night,
     brightness: [40, 55, 70, 85].includes(raw?.brightness) ? raw.brightness : 55,
+    quality: qualityLevels.includes(raw?.quality) ? raw.quality : 'standard',
+    reduceMotion: raw?.reduceMotion === true,
+    reduceEffects: raw?.reduceEffects === true,
     context: ['auto', 'suggest', 'off'].includes(raw?.context) ? raw.context : 'suggest',
+    allocations: allocationProfiles(raw?.allocations),
     layouts,
   };
 }
@@ -158,13 +164,18 @@ export function applyLayout(s) {
 }
 const btn = (key, name, on) =>
   `<button data-choice="${key}" aria-pressed="${on}" class="${on ? 'selected' : ''}">${name}</button>`;
+const toggleButton = (key, name, on) =>
+  btn(key, `${name}<span aria-hidden="true">${on ? 'On' : 'Off'}</span>`, on);
 export function layoutMenu(s) {
   const o = s.options,
     l = s.layout;
   const tabs = { deck: 'Display', keys: 'Pinned QCK', pages: 'Swipe pages' };
   let body = '';
   if (s.layoutTab === 'deck') {
-    body = `<div class="layout-line"><strong>Display</strong>${btn('night', 'Night mode', o.night)}${btn('brightness', 'Night · ' + o.brightness + '%', false)}${btn('autoQuantum', 'Auto quantum', o.autoQuantum)}</div>
+    body = `<div class="display-options">
+ <div class="layout-line"><strong>Display</strong>${toggleButton('night', 'Night mode', o.night)}<button data-choice="brightness">Night brightness · ${o.brightness}%</button>${toggleButton('autoQuantum', 'Auto quantum', o.autoQuantum)}</div>
+ <div class="layout-line" role="group" aria-label="Render quality"><strong>Render quality</strong>${qualityLevels.map((k) => btn('quality.' + k, k, o.quality === k)).join('')}</div>
+ <div class="layout-line"><strong>Accessibility</strong>${toggleButton('reduceMotion', 'Reduce motion', o.reduceMotion)}${toggleButton('reduceEffects', 'Reduce effects', o.reduceEffects)}</div>
  <div class="layout-line"><strong>Operator layouts</strong>${['off', 'suggest', 'auto'].map((k) => btn('context.' + k, k, o.context === k)).join('')}</div>
  <div class="layout-line"><strong>Landing checks</strong>${Object.entries({
    gear: 'Gear',
@@ -175,7 +186,8 @@ export function layoutMenu(s) {
    .map(([k, name]) => btn('check.' + k, name, s.assist.checklist.includes(k)))
    .join('')}</div>
  ${s.layoutId ? `<div class="layout-line"><strong>Pin display</strong>${s.sides.map((v, i) => btn('pin.' + i, (i ? 'Right' : 'Left') + ' · ' + v.page, v.pinned)).join('')}</div>` : ''}
- <p>Suggestions appear above the model when your operator mode changes. Auto switches unpinned pages until the next mode. LAND always takes priority. Drag the model to orbit, twist to roll, pinch to zoom or double-tap to reset.</p>`;
+ </div>
+ <p>When operator mode changes, Suggest offers a layout above the model. Auto switches unpinned pages. LAND takes priority.<br>Drag the model to orbit, twist to roll, pinch to zoom or double-tap to reset.</p>`;
   } else if (!s.layoutId) body = '<p>Take a pilot seat to customise this ship.</p>';
   else if (s.layoutTab === 'keys') {
     body = `<p>Choose a position and a command. Selecting a command already pinned swaps positions.</p><div class="layout-slots">${l.keys.map((k, i) => btn('slot.' + i, i + 1 + ' · ' + commands[k][0], i === s.slot)).join('')}</div>
@@ -207,9 +219,11 @@ export function layoutChoice(s, value, notice) {
   if (key === 'tab') s.layoutTab = val;
   else if (key === 'brightness')
     s.options.brightness = s.options.brightness >= 85 ? 40 : s.options.brightness + 15;
+  else if (key === 'quality' && qualityLevels.includes(val)) s.options.quality = val;
   else if (key === 'context') s.options.context = val;
   else if (key === 'check') s.assist.checklist = toggle(s.assist.checklist, val);
-  else if (key === 'night' || key === 'autoQuantum') s.options[key] = !s.options[key];
+  else if (['night', 'autoQuantum', 'reduceMotion', 'reduceEffects'].includes(key))
+    s.options[key] = !s.options[key];
   else if (s.layoutId) {
     if (key === 'pin') {
       s.sides[i].pinned = !s.sides[i].pinned;

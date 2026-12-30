@@ -1,3 +1,4 @@
+import { pipBank, pipToolbar } from './pip-panel.js';
 import { icon, esc } from './graphics.js';
 
 // One column order for the two displays and Demo. Never use a column's
@@ -88,21 +89,29 @@ export function power(s) {
         const on = powerState(v.power, id);
         if (on == null) return '';
         const disabled = s.available(id) ? '' : 'disabled';
+        const hybrid = s.pips?.showBanks && s.pips.available.includes(id);
+        const control = hybrid
+          ? pipBank(s, id)
+          : `<button class="breaker ${on ? 'on' : ''}" data-toggle="${id}" role="switch" aria-checked="${on}" aria-label="${name}" ${disabled}><span>On</span><i></i><span>Off</span></button>`;
         return `<div class="column" data-system="${id}">
-      <button class="breaker ${on ? 'on' : ''}" data-toggle="${id}" role="switch" aria-checked="${on}" aria-label="${name}" ${disabled}><span>On</span><i></i><span>Off</span></button>
-      <button class="subsystem ${on ? 'on' : ''}" data-action="${id}" aria-pressed="${on}" aria-label="${name}" ${disabled}>${powerIcon(id)}</button>
+      ${control}
+      <button class="subsystem ${on ? 'on' : ''}" data-action="${id}" aria-pressed="${on}" aria-label="${name}" ${disabled}>${powerIcon(id)}${hybrid ? '<b>' + (on ? 'On' : 'Off') + '</b>' : ''}</button>
       <span>${name}</span></div>`;
       })
       .join('');
-    return strip + (columns ? `<div class="power-columns">${columns}</div>` : '');
+    return (
+      strip +
+      (s.pips?.enabled ? pipToolbar(s) : '') +
+      (columns ? `<div class="power-columns">${columns}</div>` : '')
+    );
   }
   const pips = frame.pips,
     available = frame.capacity - pips.reduce((a, b) => a + b);
-  return `<div class="signatures"><div class="budget"><span>Output</span><strong>${available} / ${frame.capacity}</strong></div>${['heat', 'em', 'cs'].map((id, i) => `<div><b>${icon(id, 35)}</b><strong>${esc(frame.signatures[i])}<small>0.0</small></strong></div>`).join('')}</div>
+  return `<div class="signatures"><div class="budget"><span>Output</span><strong>${available} / ${frame.capacity}</strong></div>${['heat', 'em', 'cs'].map((id, i) => `<div><b>${icon(id, 35)}</b><strong>${esc(frame.signatures[i])}<small>${['Infrared', 'EM', 'Cross section'][i]}</small></strong></div>`).join('')}</div>
  <div class="power-columns">${systems
    .map(
      ([id, name, limit], i) => `<div class="column" data-system="${id}">
-   <div class="pips">${Array.from({ length: limit }, (_, j) => `<button class="pip ${j < pips[i] ? 'charged' : ''}" data-pip="${i},${j + 1}" aria-label="${name} ${j + 1}"></button>`).join('')}</div>
+   <div class="pips">${Array.from({ length: limit }, (_, j) => `<button class="pip ${j < pips[i] ? 'charged' : ''}" data-pip="${i},${j + 1}" aria-pressed="${j < pips[i]}" aria-label="${name} ${j + 1}"></button>`).join('')}</div>
    <button class="subsystem ${pips[i] ? 'on' : ''}" data-power="${i}" aria-pressed="${pips[i] > 0}" aria-label="${name}" title="${name}">${powerIcon(id)}</button>
    <span>${name}</span></div>`,
    )

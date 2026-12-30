@@ -2,6 +2,7 @@ import { charges } from './combat.js';
 import defaults from './keys.json' with { type: 'json' };
 import { esc, icon } from './graphics.js';
 import { actions } from './data.js';
+import { pipGroups as groups, pipMoves as moves } from './allocations.js';
 
 export const commands = {
   countermeasures: ['Decoy', 'decoy'],
@@ -21,7 +22,15 @@ export const commands = {
   weapons: ['Weapons', 'weapons'],
   shields: ['Shields', 'shields'],
 };
-const editable = { ...commands, master_mode: ['Master mode', 'cycle'] };
+const general = { ...commands, master_mode: ['Master mode', 'cycle'] };
+const powerKeys = {};
+for (const [id, label] of Object.entries(groups)) {
+  for (const [step, name] of Object.entries(moves)) {
+    powerKeys[id + '_' + step] = [label + ' · ' + name, id];
+  }
+}
+powerKeys.power_reset = ['Reset assignments', 'reset'];
+const editable = { ...general, ...powerKeys };
 const ids = Object.keys(editable);
 const quickIds = Object.keys(commands);
 
@@ -137,27 +146,68 @@ function fromCode(code) {
   const key = code.replace(/^(Digit|Key|Arrow)/, '').replace(/^Numpad/, 'Num');
   return choices.includes(key) ? key : null;
 }
-function keyList(current, draft) {
-  return ids
-    .map(
-      (id) => `<button data-edit="${id}" class="${id === current ? 'selected' : ''}">
-      ${icon(editable[id][1], 26)}<span>${editable[id][0]}</span><b>${esc(draft.bindings[id] || '—')}</b></button>`,
-    )
-    .join('');
+function isHold(move) {
+  return move === 'max' || move === 'min';
+}
+function keyList() {
+  const button = (id, compact = false) => {
+    const [label, glyph] = editable[id];
+    return `<button data-edit="${id}">${compact ? '' : icon(glyph, 26) + '<span>' + label + '</span>'}<b></b></button>`;
+  };
+  return `<div class="scroll key-list">${Object.keys(general)
+    .map((id) => button(id))
+    .join('')}</div>
+    <div class="power-keys" role="group" aria-label="Power allocation shortcuts">
+      <span>System</span>${Object.entries(moves)
+        .map(([move, label]) => `<span>${label}<small>${isHold(move) ? 'Hold' : 'Tap'}</small></span>`)
+        .join('')}
+      ${Object.entries(groups)
+        .map(
+          ([id, label]) =>
+            `<strong>${icon(id, 28)}${label}</strong>${Object.keys(moves)
+              .map((step) => button(id + '_' + step, true))
+              .join('')}`,
+        )
+        .join('')}
+      ${button('power_reset')}
+    </div>`;
+}
+function keyHelp(id) {
+  if (id === 'master_mode')
+    return 'Match Cycle Master Mode (Short Press) in Star Citizen. The default long press uses a separate binding.';
+  if (id === 'power_reset')
+    return 'Match Reset Assignments in Flight – Power. This shortcut resets the ship’s power distribution in the game.';
+  if (Object.hasOwn(powerKeys, id)) {
+    const [system, move] = id.split('_');
+    const name = system === 'engines' ? 'Engines' : groups[system];
+    const action = isHold(move)
+      ? move === 'max'
+        ? 'Set to Max (Hold)'
+        : 'Set to Min (Hold)'
+      : moves[move] + ' (Tap)';
+    return `Match Flight – Power → ${name} → ${action} in Star Citizen.`;
+  }
+  return 'Tap the shortcut and press a key combination, or use the selectors above.';
 }
 export function keyEditor(parent, s, commit, initial = 'countermeasures') {
   let current = initial;
+  const last = { general: 'countermeasures', power: 'weapons_up' };
   const draft = {
     enabled: s.keyConfig.enabled,
     bindings: { ...s.keyConfig.bindings },
   };
   parent.innerHTML = `<div class="key-tools">
+      <div class="key-groups" role="group" aria-label="Shortcut group">
+        <button data-key-group="general">General</button>
+        <button data-key-group="power">${icon('power', 24)} Power pips</button>
+      </div>
       <button data-option="enabled">Keyboard shortcuts <span></span></button>
-      <button data-defaults>Restore defaults</button>
+      <button data-defaults>General defaults</button>
+      <button data-power-defaults>Power defaults</button>
       <button class="selected" data-save>Save changes</button>
     </div>
     <div class="key-body">
-      <div class="scroll key-list">${keyList(current, draft)}</div>
+      ${keyList()}
       <div class="editor"></div>
     </div>
     <p id="key-status">${esc(s.configError || 'Match keys to your in-game profile. Use Alt+Tab to focus Odyssey before recording a shortcut.')}</p>`;
@@ -165,10 +215,29 @@ export function keyEditor(parent, s, commit, initial = 'countermeasures') {
     list = parent.querySelector('.key-list'),
     status = parent.querySelector('#key-status');
   const save = parent.querySelector('[data-save]');
-  const keyButton = () => list.querySelector('[data-edit="' + current + '"]');
+  const keyButton = () => parent.querySelector('[data-edit="' + current + '"]');
   const option = (value, text, selected) =>
     `<option value="${esc(value)}" ${selected ? 'selected' : ''}>${esc(text)}</option>`;
   function refresh() {
+    const power = Object.hasOwn(powerKeys, current);
+    const group = power ? 'power' : 'general';
+    last[group] = current;
+    list.hidden = power;
+    parent.querySelector('.power-keys').hidden = !power;
+    parent.querySelector('[data-defaults]').hidden = power;
+    parent.querySelector('[data-power-defaults]').hidden = !power;
+    for (const button of parent.querySelectorAll('[data-key-group],[data-edit]')) {
+      const id = button.dataset.edit;
+      const selected = id ? id === current : button.dataset.keyGroup === group;
+      button.classList.toggle('selected', selected);
+      button.setAttribute('aria-pressed', String(selected));
+      if (id) {
+        const value = draft.bindings[id];
+        button.querySelector('b').textContent = value || '—';
+        button.classList.toggle('long-chord', value?.length > 12);
+        button.setAttribute('aria-label', editable[id][0] + ' · ' + (value || 'Unbound'));
+      }
+    }
     for (const button of parent.querySelectorAll('[data-option]')) {
       const on = draft[button.dataset.option];
       button.setAttribute('aria-pressed', String(on));
@@ -178,9 +247,20 @@ export function keyEditor(parent, s, commit, initial = 'countermeasures') {
       parts = chord.split('+'),
       key = parts.pop();
     const name = editable[current][0];
+    // Each axis pairs one tap with one hold by default. They remain
+    // independently editable if the game profile uses different chords.
     const refs = ids.filter(
-      (x) => x !== current && chord && draft.bindings[x]?.toLowerCase() === chord.toLowerCase(),
+      (x) =>
+        x !== current &&
+        chord &&
+        draft.bindings[x]?.toLowerCase() === chord.toLowerCase() &&
+        !(power && Object.hasOwn(powerKeys, x) && defaults[x] === defaults[current]),
     );
+    const help = refs.length
+      ? 'Also assigned to ' +
+        editable[refs[0]][0] +
+        (refs.length > 1 ? ' and ' + (refs.length - 1) + ' more' : '')
+      : keyHelp(current);
     editor.innerHTML = `<div class="editing">${icon(editable[current][1], 34)} ${name}</div>
       <button data-record aria-label="Record shortcut">${esc(chord || 'Unbound')} ${icon('keyboard', 31)}</button>
       <div class="chord">${modifiers
@@ -203,9 +283,8 @@ export function keyEditor(parent, s, commit, initial = 'countermeasures') {
         .join('')}
         <select aria-label="Main key" data-main>${option('', 'Key', !key)}${choices.map((k) => option(k, k, k.toLowerCase() === key.toLowerCase())).join('')}</select>
       </div>
-      <p class="${refs.length ? 'caution' : ''}">${refs.length ? 'Also assigned to ' + refs.map((id) => editable[id][0]).join(', ') : current === 'master_mode' ? 'Match Cycle Master Mode (Short Press) in Star Citizen. The default long press uses a separate binding.' : 'Tap the shortcut and press a key combination, or use the selectors above.'}</p>
+      <p class="${refs.length ? 'caution' : ''}">${help}</p>
       <div class="toolbar"><button data-clear>Clear</button><button data-revert>Default · ${esc(defaults[current] || '—')}</button></div>`;
-    keyButton().querySelector('b').textContent = chord || '—';
   }
   function bind(chord) {
     draft.bindings[current] = chord;
@@ -228,19 +307,18 @@ export function keyEditor(parent, s, commit, initial = 'countermeasures') {
     const b = e.target.closest('button');
     if (!b || b.disabled) return;
     const d = b.dataset;
-    if (d.edit) {
-      keyButton().classList.remove('selected');
-      current = d.edit;
-      keyButton().classList.add('selected');
+    if (d.edit || d.keyGroup) {
+      current = d.edit || last[d.keyGroup];
       refresh();
+      if (d.keyGroup) keyButton().scrollIntoView({ block: 'nearest' });
     }
     if (d.option) {
       draft[d.option] = !draft[d.option];
       refresh();
     }
-    if ('defaults' in d) {
-      Object.assign(draft.bindings, defaults);
-      list.innerHTML = keyList(current, draft);
+    if ('defaults' in d || 'powerDefaults' in d) {
+      const entries = 'defaults' in d ? general : powerKeys;
+      for (const id of Object.keys(entries)) draft.bindings[id] = defaults[id];
       refresh();
     }
     if ('clear' in d) bind('');

@@ -93,7 +93,7 @@ export class BoostResponse {
 // The core, sheath, halo and luminous nozzle mouths share a single indexed
 // draw, including on ships with many engines. No particles or texture uploads.
 export class Boost extends T.Mesh {
-  constructor(ports, tint, depth) {
+  constructor(ports, tint, depth, supersample = { value: true }) {
     const points = [],
       triangles = [];
     const columns = 20;
@@ -129,7 +129,13 @@ export class Boost extends T.Mesh {
       forceSinglePass: true,
       depthWrite: false,
       depthTest: false,
-      uniforms: { thrust: { value: 0 }, time: { value: 0 }, tint: { value: tint }, hull: { value: depth } },
+      uniforms: {
+        thrust: { value: 0 },
+        time: { value: 0 },
+        tint: { value: tint },
+        hull: { value: depth },
+        supersample,
+      },
       vertexShader: `
         attribute vec3 cone, port;
         uniform float thrust, time;
@@ -177,12 +183,12 @@ export class Boost extends T.Mesh {
         uniform vec3 tint;
         uniform float thrust;
         uniform sampler2D hull;
+        uniform bool supersample;
         varying vec2 disk;
         varying float layer, tip, flow, facing, filament, drift;
         void main(){
-          // The hull pass is twice the display resolution. Soften the
-          // occlusion at the nozzle lip, especially when viewing the bow.
-          vec2 uv=gl_FragCoord.xy*2./vec2(textureSize(hull,0));
+          // Keep nozzle occlusion aligned to the hull in both resolutions.
+          vec2 uv=gl_FragCoord.xy*(supersample?2.:1.)/vec2(textureSize(hull,0));
           float dz=gl_FragCoord.z-texture2D(hull,uv).r;
           float exposure=1.-.94*smoothstep(.0001,.0014,dz);
           vec3 cold=mix(vec3(.015,.37,1.),tint,.49);

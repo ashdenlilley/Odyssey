@@ -210,6 +210,16 @@ impl View {
         self.fresh() && matches!(self.play, Play::OnFoot | Play::Vehicle)
     }
 
+    fn power_ready(&self) -> bool {
+        let actor = &self.frame["actor"]["state"];
+        self.fresh()
+            && self.play == Play::Vehicle
+            && self.frame["vehicle"]["state"].is_object()
+            && self.frame["turret"].is_null()
+            && actor["crew_role"] != "GUNNER"
+            && actor["operator_mode"] != "TURRET"
+    }
+
     fn can_arm(&self) -> bool {
         self.fresh() && self.actions.as_array().is_some_and(|a| !a.is_empty())
     }
@@ -273,6 +283,7 @@ impl Link {
         }
         let mut packet = json!({
             "session": current.session,
+            "powerEpoch": current.controls_since,
             "status": view.status,
             "message": view.message,
             "enabled": view.enabled(&self.armed),
@@ -314,6 +325,25 @@ impl Link {
     pub fn active_session(&self) -> Option<u64> {
         let view = self.view.borrow();
         (self.delivered.get() == Some(view.context()) && view.active()).then_some(view.session)
+    }
+
+    // A seat change can keep the SDK session alive. Bind both the original
+    // tap and any subsequent hold to the exact cockpit the player touched.
+    pub fn power_guard(
+        &self,
+        session: u64,
+        epoch: u64,
+    ) -> Option<impl Fn() -> bool + Send + 'static> {
+        let context = (session, epoch);
+        if self.delivered.get() != Some(context) {
+            return None;
+        }
+        let state = self.view.clone();
+        let current = move || {
+            let view = state.borrow();
+            view.context() == context && view.power_ready()
+        };
+        current().then_some(current)
     }
 
     #[cfg(test)]
