@@ -462,7 +462,11 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(windows)]
     let mut context = wry::WebContext::new(Some(data_dir.join("WebView2")));
     #[cfg(windows)]
-    let web_builder = WebViewBuilder::new_with_web_context(&mut context);
+    let web_builder = {
+        use wry::WebViewBuilderExtWindows;
+        // F5 and Ctrl+R would reload the page, drop the telemetry link and show Demo.
+        WebViewBuilder::new_with_web_context(&mut context).with_browser_accelerator_keys(false)
+    };
     #[cfg(not(windows))]
     let web_builder = WebViewBuilder::new();
     let web = web_builder
