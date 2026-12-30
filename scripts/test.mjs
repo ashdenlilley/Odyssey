@@ -47,7 +47,6 @@ try {
     bindings,
     defaults,
     enabled: true,
-    restore_focus: true,
     keys: Object.keys(bindings).filter((id) => bindings[id]),
   });
   const match = async (id) => {
@@ -125,11 +124,11 @@ try {
   await tap('#setup');
   await tap('#modal [data-open=keys]');
   assert.equal(await page.locator('[data-edit]').count(), Object.keys(defaults).length);
-  const focus = page.locator('[data-option=restore_focus]');
-  assert.equal(await focus.getAttribute('aria-pressed'), 'true');
-  await focus.tap();
-  assert.equal(await focus.getAttribute('aria-pressed'), 'false');
-  await focus.tap();
+  const shortcuts = page.locator('[data-option=enabled]');
+  assert.equal(await shortcuts.getAttribute('aria-pressed'), 'true');
+  await shortcuts.tap();
+  assert.equal(await shortcuts.getAttribute('aria-pressed'), 'false');
+  await shortcuts.tap();
   await tap('[data-edit=countermeasures]');
   await tap('[data-record]');
   await page.keyboard.press('ControlRight+KeyY');
@@ -149,7 +148,7 @@ try {
   }
   await tap('[data-save]');
   const saved = await last();
-  assert.equal(saved.settings.restore_focus, true);
+  assert.equal(saved.settings.enabled, true);
   assert.deepEqual(saved.settings.bindings, {
     ...defaults,
     countermeasures: 'RCtrl+Y',
@@ -251,11 +250,6 @@ try {
   await page.keyboard.down('KeyW');
   await tap('#right [data-quick=countermeasures]');
   await page.keyboard.up('KeyW');
-  assert.equal(
-    await page.evaluate(() => !!document.activeElement.closest('.mfd')),
-    false,
-    'Cockpit tap must not focus a button',
-  );
   assert.deepEqual(await last(), { cmd: 'trigger', name: 'countermeasures', keyboard: true, session });
   await page.locator('#right [data-quick=ping]').click({ delay: 360 });
   const ping = await last();

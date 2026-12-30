@@ -59,17 +59,16 @@ try {
     label: i === 1 ? 'XENEON EDGE' : 'Display ' + i,
     ...viewport,
   }));
-  const displays = { items, supported: true, pinned: '', parked: false, bypassed: false, mouse: false };
+  const displays = { items, supported: true, pinned: '', parked: false, bypassed: false };
   const keyConfig = {
     bindings: defaults,
     defaults,
     keys: Object.keys(defaults).filter((key) => defaults[key]),
     enabled: true,
-    restore_focus: true,
   };
   await notify('init', { windows: true, keyConfig });
   await notify('displays', displays);
-  await notify('touch_protection', true);
+  await notify('edge', { enabled: true, ready: true, signal: true });
   await tap('#link');
   await page.fill('input[name=passphrase]', 'test');
   await tap('#connection button');
@@ -119,11 +118,9 @@ try {
   await touch('cancel', point);
   await touch('up', point);
   await touch('down', point);
-  await notify('touch_protection', true);
-  assert.ok(await visible('#link .touch-guard'));
-  await notify('touch_protection', false);
-  assert.ok(!(await visible('#link .touch-guard')));
-  await notify('touch_protection', true);
+  await notify('edge', { enabled: true, ready: true, signal: true });
+  await notify('edge', { enabled: false, ready: true, signal: false });
+  await notify('edge', { enabled: true, ready: true, signal: true });
   await touch('up', point);
   await touch('down', point);
   await packet(pilot, 'pilot');
@@ -141,6 +138,7 @@ try {
   await nativeTap('#setup');
   await nativeTap('#modal [data-open=displays]');
   assert.equal((await sent('displays')).length, 1);
+  assert.ok(await visible('[data-open=edge]'));
   const edge = '[data-pin=monitor-1]';
   const start = await center(edge);
   await touch('down', start);
@@ -153,60 +151,12 @@ try {
   displays.pinned = 'monitor-1';
   await notify('displays', displays);
   assert.equal(await page.locator(edge).getAttribute('aria-pressed'), 'true');
-  await notify('cursor_status', 'Windows arrow still visible after refresh');
-  assert.match(await page.locator('#cursor-status').innerText(), /visible after refresh/i);
-  // A legacy display profile must not opt into a system-wide change.
-  const hideArrow = page.locator('[data-hide-arrow]');
-  const showPointer = page.locator('[data-release-cursor]');
-  assert.equal(await hideArrow.getAttribute('aria-pressed'), 'false');
-  assert.ok(await showPointer.isDisabled());
-  assert.match(await text('#arrow-scope'), /system-wide.*temporarily/i);
-  assert.match(await text('#arrow-release'), /Esc.*F1.*switch apps/i);
   assert.ok(
     await page
       .locator('.dialog.displays')
       .evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth),
-    'Both display columns should fit the Edge alongside a scrolling monitor list',
   );
-  await nativeTap('[data-release-cursor]');
-  assert.deepEqual(await sent('release_cursor'), []);
-  assert.deepEqual(await sent('display_hide_arrow'), []);
-  await nativeTap('[data-hide-arrow]');
-  assert.deepEqual(await sent('display_hide_arrow'), [{ cmd: 'display_hide_arrow', enabled: true }]);
-  displays.hideArrow = true;
-  await notify('displays', displays);
-  assert.equal(await hideArrow.getAttribute('aria-pressed'), 'true');
-  assert.ok(await showPointer.isEnabled());
-  await nativeTap('[data-release-cursor]');
-  assert.deepEqual(await sent('release_cursor'), [{ cmd: 'release_cursor' }]);
-  assert.equal((await sent('display_hide_arrow')).length, 1, 'Manual release preserves the opt-in');
-  await nativeTap('[data-cursor]');
-  assert.deepEqual(await sent('display_cursor'), [{ cmd: 'display_cursor', enabled: false }]);
-  displays.cursor = false;
-  await notify('displays', displays);
-  assert.equal(await page.locator('[data-cursor]').getAttribute('aria-pressed'), 'false');
-  assert.ok(await hideArrow.isDisabled());
-  await nativeTap('[data-hide-arrow]');
-  assert.equal((await sent('display_hide_arrow')).length, 1, 'Recovery off prevents guard changes');
-  await nativeTap('[data-cursor]');
-  assert.deepEqual((await sent('display_cursor')).at(-1), { cmd: 'display_cursor', enabled: true });
-  displays.cursor = true;
-  await notify('displays', displays);
-  assert.equal(await hideArrow.getAttribute('aria-pressed'), 'true');
-  await nativeTap('[data-hide-arrow]');
-  assert.deepEqual((await sent('display_hide_arrow')).at(-1), { cmd: 'display_hide_arrow', enabled: false });
-  displays.hideArrow = false;
-  await notify('displays', displays);
-  assert.ok(await showPointer.isDisabled());
-  await nativeTap('[data-guard]');
-  assert.deepEqual(await sent('display_mouse'), [{ cmd: 'display_mouse', enabled: true }]);
-  displays.mouse = true;
-  await notify('displays', displays);
-  assert.equal(await page.locator('[data-guard]').getAttribute('aria-pressed'), 'true');
   await close();
-  assert.deepEqual(await sent('guard_mouse'), [], 'Touch should not move the mouse');
-  await page.mouse.move(900, 330);
-  assert.ok((await sent('guard_mouse')).length > 0, 'Guard the pinned screen during flight');
   await tap('#setup');
   await tap('#modal [data-open=displays]');
   await nativeTap('[data-pin=""]');
@@ -214,6 +164,7 @@ try {
   displays.pinned = '';
   await notify('displays', displays);
   assert.ok(await page.locator('[data-pin=""]').isDisabled());
+  await nativeTap('#modal header [data-open=settings]');
   await close();
 
   await tap('#setup');

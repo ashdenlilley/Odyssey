@@ -109,6 +109,7 @@ try {
     normal.blue.every((n) => n > 500),
     'Full neutral scan',
   );
+  await notify('edge', { enabled: true, ready: true, signal: true });
   const touch = (type, x) => notify('native_touch', { type, x, y: 0.5, id: 5 });
   await touch('down', 0.5);
   await touch('move', 0.55);

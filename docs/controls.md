@@ -2,7 +2,12 @@
 
 Tap either MFD title and select **QCK**. Both displays share one set of bindings. On foot, in EVA or at a turret, tap **QCK** on the top bar for the available station shortcuts. The [5.0 binding table](bindings.md) lists the default keys and the corresponding telemetry actions.
 
-On a fresh Windows install keyboard shortcuts and focus protection are **on**. Without a saved passphrase Odyssey starts in Demo, which sends no inputs. The macOS build can edit a profile and preview controls but cannot send Windows key presses. In Windows, connect to live telemetry and keep Star Citizen in the foreground. Close chat and menus before trying a shortcut.
+Odyssey 0.6.4-beta.1 starts with **Windows** handling ordinary touch. For direct input from a pinned Xeneon Edge, see [Edge Direct (Beta)](#edge-direct-beta). Touch source selection is independent of the two ways Odyssey sends game commands.
+
+- **Keyboard shortcuts** start on for new Windows profiles. Star Citizen must be the foreground app. The macOS build can edit and preview the profile.
+- **SDK actions** start on in Odyssey when the game advertises commands. Enable **Game Telemetry Actions** in Star Citizen. Odyssey remembers your choice in the connection panel.
+
+Both routes require live gameplay. Demo sends no inputs. Close chat and menus before testing a shortcut.
 
 ## Change a shortcut
 
@@ -15,7 +20,7 @@ Some commands, including the door toggle, have no default key. Assign the same u
 
 Each keyboard tap sends one press and release. There are no keyboard macros, repeat loops, charged holds or telemetry-triggered inputs. For a charged radar ping, enable [direct telemetry actions](telemetry.md), touch and hold **Ping**, then release to send the duration. This requires a game session that advertises held ping. A short keyboard tap alone may not charge a ping.
 
-To run read-only, turn off **Keyboard shortcuts** and leave telemetry actions disabled.
+To run read-only, turn off **Keyboard shortcuts** under Key bindings and disable SDK actions from the connection panel.
 
 ### Doors, locks and ports
 
@@ -27,7 +32,7 @@ Existing one-way bindings stay in the old profile for compatibility. They cannot
 
 Tap **Master mode** in the lower left of the centre projection, beside the LAND or quantum footer, or in the gunner toolbar. The label follows the reported mode and shows **Switching** while spooling. **Cycle** means the mode reading is absent. The game determines which seats can change mode.
 
-Use **Enable SDK actions** when Star Citizen advertises `v_master_mode_cycle`. For keyboard control, bind **Cycle Master Mode (Short Press)** in the game to an unused shortcut, then assign it in **Settings → Key bindings → Master mode**. The game's [long-press B action](https://github.com/bshehram/starcitizen-moza-hotas/blob/e29c5346b8500a8cc08421b62150f304f44092c8/reference/SC_KEYBINDS_DATABASE_v5.0.md#L290-L291) is separate. Odyssey sends one tap.
+SDK actions start enabled in Odyssey. The SDK route for Master mode is available when Star Citizen advertises `v_master_mode_cycle`. For keyboard control, bind **Cycle Master Mode (Short Press)** in the game to an unused shortcut, then assign it in **Settings → Key bindings → Master mode**. The game's [long-press B action](https://github.com/bshehram/starcitizen-moza-hotas/blob/e29c5346b8500a8cc08421b62150f304f44092c8/reference/SC_KEYBINDS_DATABASE_v5.0.md#L290-L291) is separate. Odyssey sends one tap.
 
 ## Cockpit preferences
 
@@ -100,15 +105,16 @@ Press **Win + R**, enter `%LOCALAPPDATA%\Odyssey`, and press Enter to open the W
 
 | Windows location | Purpose |
 | --- | --- |
-| `%LOCALAPPDATA%\Odyssey\settings.json` | Telemetry port, save choice, MFD pages, tracking, colour theme, LAND view, guidance and audio preferences |
+| `%LOCALAPPDATA%\Odyssey\settings.json` | Telemetry port, save choice, SDK action preference, MFD pages, tracking, colour theme, LAND view, guidance and audio preferences |
 | `%LOCALAPPDATA%\Odyssey\telemetry.dpapi` | Optional user-protected passphrase for the saved port. Never distribute this file. |
-| `%LOCALAPPDATA%\Odyssey\controls.json` | Keyboard shortcuts and focus protection |
-| `%LOCALAPPDATA%\Odyssey\display.json` | Saved display device path, mouse protection and cursor recovery choices |
+| `%LOCALAPPDATA%\Odyssey\controls.json` | Keyboard shortcut bindings and enable switch |
+| `%LOCALAPPDATA%\Odyssey\display.json` | Saved display device path and optional Edge Direct USB bus ID |
+| `%LOCALAPPDATA%\Odyssey\SCmodels` | Windows model library. Open **Start → Odyssey → Ship models** to add GLBs. Restart after changes. |
 | `%LOCALAPPDATA%\Odyssey\WebView2` | The embedded browser's [user data folder](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/user-data-folder), including local display preferences |
 
 If an older build reports that Edge cannot create `odyssey.exe.WebView2` under Program Files, open the updated executable. It directs WebView2 to the current user's local folder, so the installation directory can remain read-only. Old WebView2 data stays in place. You may need to choose your display preferences again.
 
-When the per-user keyboard profile is missing, Odyssey imports an existing `controls.json` beside the Windows executable without changing that original. Custom bindings, blank keys and both enable flags carry over. Unspecified keys in an existing profile remain unbound. A packaged example file is ignored. Once a per-user profile exists, it always takes precedence. To transfer an older profile afterward, exit Odyssey, back up the current file and copy your older `controls.json` into `%LOCALAPPDATA%\Odyssey`.
+When the per-user keyboard profile is missing, Odyssey imports an existing `controls.json` beside the Windows executable without changing that original. Custom bindings, blank keys and the keyboard enable switch carry over. Unspecified keys in an existing profile remain unbound. A packaged example file is ignored. Once a per-user profile exists, it always takes precedence. To transfer an older profile afterward, exit Odyssey, back up the current file and copy your older `controls.json` into `%LOCALAPPDATA%\Odyssey`.
 
 Settings saves use a temporary file in the same directory. A rejected profile or failed save leaves the active bindings unchanged. If another app changed the file, restart Odyssey before editing again. For manual changes, close Odyssey first. To reset the QCK shortcuts, use **Restore defaults** and **Save changes**.
 
@@ -117,7 +123,6 @@ A minimal profile with just one keyboard shortcut looks like this. It assumes yo
 ```json
 {
   "enabled": true,
-  "restore_focus": true,
   "bindings": {
     "lights": "Ctrl+Shift+L"
   }
@@ -140,28 +145,25 @@ Use one modifier from each family. Alt with Tab, Enter, Space, Delete or F4 is b
 
 With Windows set to Extend, choose **Settings → Enforce display** and tap the Edge at 2560 × 720. The saved monitor identity is independent of desktop position. Odyssey covers the monitor above ordinary windows. [Windows controls window order](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowpos), so system prompts and other topmost windows can still appear. To move the window or use F11, choose **Unlock display**.
 
-**Keep mouse off pinned display** returns the physical mouse cursor to the game window when it enters the Edge during live flight or turret operation with Star Citizen in front. The game window must be on a separate screen. This avoids clipping the desktop and leaves touch available. To use the mouse in Odyssey, Alt+Tab to it or disable the mouse option.
+If Windows removes the pinned monitor, Odyssey minimises until the same device returns. Sleep is detectable only when Windows removes the output. A new port or dock can change the display identity.
 
-When Windows removes a pinned monitor, the app minimizes until it finds that device again. Sleep is detectable only if Windows removes the output. A different dock or port may change its identity. Close Odyssey from the taskbar, open its folder in File Explorer, type `cmd` in the address bar and press Enter. Run `odyssey.exe --windowed` and select the new monitor or unlock the old one. The override alone applies for one launch.
+For one launch without a pin or direct touch, close Odyssey and open **Start → Odyssey → Odyssey (windowed recovery)**. In a portable folder, run `.\odyssey.exe --windowed`. Choose the correct monitor if needed. Unlocking or changing the pin clears the saved Edge Direct selection.
 
-## Focus and troubleshooting
+## Edge Direct (Beta)
 
-Odyssey uses a separate [non-activating window](https://learn.microsoft.com/en-us/windows/win32/winmsg/extended-window-styles) over the Odyssey client when Star Citizen is the foreground app. It consumes [Windows pointer messages](https://learn.microsoft.com/en-us/windows/win32/inputmsg/wm-pointerupdate) and sends contact coordinates to the UI without asking WebView2 to take focus. The connection icon changes to a green shield when that layer is active. The layer cancels unfinished contacts if focus changes. Keyboard shortcuts and focus protection have separate switches.
+**Windows** is the default source. Touching the app can bring it to the foreground. **Edge Direct** gives Odyssey exclusive use of the Edge’s USB touchscreen. Keep a physical mouse and keyboard connected. During a test or active direct connection, other apps cannot use touch from that controller.
 
-Test with the ship parked. Switch to Star Citizen and wait for the shield. Tap an MFD page, scroll a list and turn the hologram, then check that steering still works. If the shield never appears, check **Settings → Key bindings → Keep game focused** and save. Older profiles keep their saved value. Ensure the game is in front and the Edge is mapped to the correct touch display in Windows. A physical Edge test is required to confirm driver behaviour.
+1. Close Odyssey and follow the [USB service and device setup guide](edge-direct.md). If you installed the optional service during Windows Setup, start with **Start → Odyssey → Set up Edge Direct (Beta)**. Select **S**, identify the Edge and confirm its bus ID separately. Record that ID for removal.
+2. Launch Odyssey normally. Pin the Edge, then open **Settings → Enforce display → Touch input**. Click **Test Edge Direct**. Check the preview dots follow one and two fingers. The 30-second preview only draws contacts.
+3. Lift all fingers and click **Keep Edge Direct** with the mouse to save the display and USB bus. Closing the panel or letting the trial expire cancels the test. After saving, **USB live** indicates a working touch connection. The telemetry indicator tracks game data separately.
+4. With the ship parked and Star Citizen in front, switch pages, scroll a list and rotate the hologram. Check steering and the menus before trying a live command. See [the beta hardware checks](validation-0.6.4-beta.1.md).
 
-With **Keep game focused** (`restore_focus`) enabled, touching the Edge asks Windows to leave the game active. To type a passphrase or edit a key in Odyssey, first switch to Odyssey with Alt + Tab. If Windows reports that a click transferred focus directly from the game to Odyssey, Odyssey can request focus back once for that specific window within one second. A switch to another application cancels the fallback. See Microsoft’s [pointer activation](https://learn.microsoft.com/en-us/windows/win32/inputmsg/wm-pointeractivate), [window activation](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-activate) and [foreground focus](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow) references.
+**If direct touch stops working**, switch to Odyssey with Alt+Tab. Use the mouse to check the pinned display, USB cable and saved bus ID. Retry the connection or select **Windows** to release touch. Closing Odyssey also releases the touchscreen but retains your saved preference.
 
-Odyssey verifies the foreground window and executable name `StarCitizen.exe` immediately before submitting the chord to [Windows SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput). Windows routes input by focus, which can change between the check and delivery. Avoid switching applications during a tap. Release the bound key and held modifiers first. Keep the game and Odyssey at the same regular user privilege level.
+**Before uninstalling**, select **Windows**, close Odyssey and undo the persistent USB share. Choose **U** in **Set up Edge Direct (Beta)** and use the original bus ID. Portable users can run `.\Edge-Direct.ps1 -Configure` to reach the same menu. The Odyssey uninstaller keeps the user profile, ship library and usbipd-win service. See [removal and recovery](edge-direct.md#release-recover-or-remove) for additional steps.
 
-### Pointer recovery and game menus
+## If a keyboard shortcut does nothing
 
-Keep **Settings → Key bindings → Keep game focused** on. The protected touch window leaves the game’s cursor alone. **Keep mouse off pinned display** only handles physical movement onto the Edge during flight. It is separate from cursor recovery.
+Check that the keyboard shortcut is enabled and matches Star Citizen. Release the bound key and any held modifiers. Keep both apps at the same regular user privilege level. Return to the game before testing.
 
-**Settings → Enforce display → Cursor recovery** is on by default. In live gameplay, a protected tap after a hidden pointer starts an eight-second check. If a new standard Windows arrow appears over the game, Odyssey requests one [cursor refresh](https://learn.microsoft.com/en-us/windows/win32/menurc/wm-setcursor). A [public Xeneon Edge issue](https://jira.external-share.com/issue/8c03f3e8-a6ae-41cb-9622-39f98e413075/BGMR-20026) describes this behaviour. **Last check** records the outcome. No mouse movements or game keys are sent by recovery.
-
-**Hide arrow** is an optional fallback and starts off for new and upgraded profiles. Enable it only if the Windows arrow persists while steering. After 250 ms of continued visibility following a refresh, a helper uses [MagShowSystemCursor](https://learn.microsoft.com/en-us/windows/win32/api/magnification/nf-magnification-magshowsystemcursor). This temporarily affects the whole Windows desktop. It leaves pointer shapes and speed unchanged. Keep it off if you use magnification or another cursor management utility. It cannot hide graphics drawn by the game.
-
-The [5.0.5 SDK pause flag](https://github.com/cig-oss/starcitizen-sdk/blob/sc-5.0.5/crates/sc-telemetry-proto/proto/sc/game/telemetry/v1/types.proto#L692-L695) does not identify every overlay. Odyssey cancels a pending check and releases the guard on detected Esc, F1, F2, F11, I, F, Tab and Windows key presses, and before sending a map, mobiGlas or inventory command. Recovery waits at least two seconds after these detected menu inputs and requires another hidden pointer reading and a new touch. Very short presses, custom bindings and controllers can escape detection.
-
-**If you lose the pointer in a menu**, tap **Show pointer** when Hide arrow is enabled, or switch away from the game. Turn off **Cursor recovery** if the problem repeats. Focus protection can remain on. When safe, close and reopen the affected menu. The helper also watches for focus loss, crossing onto another app, a custom cursor, loss of live gameplay, an expired 600 ms heartbeat or Odyssey closing. If both processes are forcibly terminated together, Windows may need a sign-out to recover.
+Odyssey checks that `StarCitizen.exe` is in front immediately before sending the chord through [Windows SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput). It never brings the game forward for you. Avoid switching apps during a tap. If ordinary Windows touch brings Odyssey forward, use Edge Direct or clear the keyboard binding to use an available [SDK action](telemetry.md).

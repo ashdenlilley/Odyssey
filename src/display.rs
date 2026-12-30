@@ -3,31 +3,27 @@
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::Path};
 
-#[derive(Debug, Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 struct Pin {
     id: String,
-    mouse: bool,
-    #[serde(default = "default_refresh")]
-    refresh_cursor: bool,
     #[serde(default)]
-    hide_arrow: bool,
-}
-fn default_refresh() -> bool {
-    true
-}
-
-impl Default for Pin {
-    fn default() -> Self {
-        Self {
-            id: String::new(),
-            mouse: true,
-            refresh_cursor: true,
-            hide_arrow: false,
-        }
-    }
+    edge_bus: Option<String>,
 }
 
 impl Pin {
+    // Direct coordinates belong to the tested panel only. Never silently
+    // transfer its input source to a different display or an unpinned window.
+    fn retarget(&self, id: &str) -> Self {
+        Self {
+            id: id.to_ascii_uppercase(),
+            edge_bus: if !id.is_empty() && id.eq_ignore_ascii_case(&self.id) {
+                self.edge_bus.clone()
+            } else {
+                None
+            },
+        }
+    }
+
     fn load(path: &Path) -> io::Result<Self> {
         match fs::read(path) {
             Ok(bytes) => {
@@ -67,34 +63,6 @@ struct Display {
     y: i32,
 }
 
-impl Display {
-    // Return just inside the game window, within any existing system clip.
-    // Never move a pointer on another monitor or when the game spans the pin.
-    fn return_point(
-        &self,
-        (x, y): (i32, i32),
-        [l, t, r, b]: [i32; 4],
-        clip: [i32; 4],
-    ) -> Option<(i32, i32)> {
-        let right = self.x.saturating_add(self.width as i32);
-        let bottom = self.y.saturating_add(self.height as i32);
-        if !(self.x..right).contains(&x)
-            || !(self.y..bottom).contains(&y)
-            || (l < right && r > self.x && t < bottom && b > self.y)
-        {
-            return None;
-        }
-        let left = l.saturating_add(1).max(clip[0]);
-        let top = t.saturating_add(1).max(clip[1]);
-        let right = r.saturating_sub(2).min(clip[2].saturating_sub(1));
-        let bottom = b.saturating_sub(2).min(clip[3].saturating_sub(1));
-        if left > right || top > bottom {
-            return None;
-        }
-        Some((x.clamp(left, right), y.clamp(top, bottom)))
-    }
-}
-
 #[cfg(windows)]
 pub use windows::Displays;
 
@@ -115,8 +83,7 @@ mod windows {
     };
     use windows_sys::Win32::{
         Devices::Display::*,
-        Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HWND, POINT, RECT},
-        Graphics::Gdi::ClientToScreen,
+        Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HWND},
         UI::{
             Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::*,
@@ -332,7 +299,7 @@ mod windows {
 
         pub fn state(&self) -> Value {
             json!({
-                "items": self.items, "pinned": self.pin.id, "mouse": self.pin.mouse,"cursor":self.pin.refresh_cursor, "hideArrow": self.pin.hide_arrow,
+                "items": self.items, "pinned": self.pin.id,
                 "parked": self.parked, "bypassed": self.bypassed, "supported": true,
                 "error": self.error.as_ref().or(self.load_error.as_ref()),
             })
@@ -365,91 +332,58 @@ mod windows {
             due
         }
 
-        pub fn cursor_recovery(&self) -> bool {
-            self.pin.refresh_cursor && !self.parked && !self.bypassed
+        pub fn selected_id(&self) -> &str {
+            &self.pin.id
         }
-        pub fn hide_arrow(&self) -> bool {
-            self.pin.hide_arrow
+
+        pub fn edge_bus(&self) -> Option<&str> {
+            self.pin.edge_bus.as_deref().filter(|_| self.locked())
         }
-        pub fn set_pointer(
-            &mut self,
-            mouse: Option<bool>,
-            cursor: Option<bool>,
-            hide_arrow: Option<bool>,
-        ) -> Result<(), String> {
+
+        pub fn target(&self, window: &Window) -> Option<usize> {
+            if !self.touch_ready(window) {
+                return None;
+            }
+            let owner = window.hwnd() as HWND;
+            // SAFETY: These checks inspect opaque window handles without activating them.
+            unsafe {
+                let focus = GetForegroundWindow();
+                (IsWindowVisible(owner) != 0
+                    && !focus.is_null()
+                    && (focus == owner || IsChild(owner, focus) != 0 || controls::is_game(focus)))
+                .then_some(focus as usize)
+            }
+        }
+
+        pub fn touch_ready(&self, window: &Window) -> bool {
+            self.locked()
+                && !self.parked
+                && !window.is_minimized()
+                && self
+                    .pin
+                    .selected(&self.items)
+                    .is_some_and(|d| d.fits(window))
+        }
+
+        pub fn set_edge(&mut self, bus: Option<String>) -> Result<(), String> {
+            let next = Pin {
+                id: self.pin.id.clone(),
+                edge_bus: bus,
+            };
             if self.load_error.is_some() {
                 return Err("Select a display before replacing unreadable display settings".into());
             }
-            let next = Pin {
-                id: self.pin.id.clone(),
-                mouse: mouse.unwrap_or(self.pin.mouse),
-                refresh_cursor: cursor.unwrap_or(self.pin.refresh_cursor),
-                hide_arrow: hide_arrow.unwrap_or(self.pin.hide_arrow),
-            };
+            if self.pin == next {
+                return Ok(());
+            }
             next.save(&self.path)
                 .map_err(|e| format!("Cannot save display.json: {e}"))?;
             self.pin = next;
             Ok(())
         }
 
-        // Invoked only by trusted mouse movements in the WebView. No cursor
-        // clipping, input hooks or background poll. Touch pointers never call
-        // this and a stale renderer cannot choose a destination.
-        pub fn guard_mouse(&self, window: &Window) -> bool {
-            if !self.locked() || !self.pin.mouse || self.parked || window.is_minimized() {
-                return false;
-            }
-            let Some(target) = self.pin.selected(&self.items) else {
-                return false;
-            };
-            if !target.fits(window) {
-                return false;
-            }
-            // SAFETY: All coordinates come from the current desktop, with
-            // initialized output buffers. The foreground HWND is checked
-            // again immediately before the single cursor move.
-            unsafe {
-                let game = GetForegroundWindow();
-                if !controls::is_game(game) || IsIconic(game) != 0 {
-                    return false;
-                }
-                let mut origin = POINT::default();
-                let mut client = RECT::default();
-                let mut clip = RECT::default();
-                let mut cursor = POINT::default();
-                if ClientToScreen(game, &mut origin) == 0
-                    || GetClientRect(game, &mut client) == 0
-                    || GetClipCursor(&mut clip) == 0
-                    || GetCursorPos(&mut cursor) == 0
-                    || GetAncestor(WindowFromPoint(cursor), GA_ROOTOWNER) != window.hwnd() as HWND
-                {
-                    return false;
-                }
-                let bounds = [
-                    origin.x,
-                    origin.y,
-                    origin.x.saturating_add(client.right),
-                    origin.y.saturating_add(client.bottom),
-                ];
-                if let Some((x, y)) = target.return_point(
-                    (cursor.x, cursor.y),
-                    bounds,
-                    [clip.left, clip.top, clip.right, clip.bottom],
-                ) && GetForegroundWindow() == game
-                {
-                    return SetCursorPos(x, y) != 0;
-                }
-            }
-            false
-        }
-
         pub fn choose(&mut self, window: &Window, id: String) -> Result<(), String> {
-            let next = Pin {
-                id: id.to_ascii_uppercase(),
-                mouse: self.pin.mouse,
-                refresh_cursor: self.pin.refresh_cursor,
-                hide_arrow: self.pin.hide_arrow,
-            };
+            let next = self.pin.retarget(&id);
             if !next.id.is_empty() {
                 self.items = enumerate(window).map_err(|e| format!("Cannot list displays: {e}"))?;
                 if next.selected(&self.items).is_none() {
@@ -615,22 +549,14 @@ mod tests {
     }
 
     #[test]
-    fn guard_respects_the_game_client_existing_clip_and_negative_coordinates() {
-        let edge = display("EDGE", -2560);
-        let game = [0, 0, 1920, 1080];
-        let clip = [-2560, 0, 1920, 1080];
-        assert_eq!(edge.return_point((-2, 40), game, clip), Some((1, 40)));
-        assert_eq!(
-            edge.return_point((-2, 40), game, [5, 20, 100, 30]),
-            Some((5, 29))
-        );
-        assert_eq!(edge.return_point((0, 40), game, clip), None);
-        assert_eq!(edge.return_point((-20, 720), game, clip), None);
-        assert_eq!(
-            edge.return_point((-2, 40), [-1280, 0, 1920, 1080], clip),
-            None
-        );
-        assert_eq!(edge.return_point((-2, 40), game, [-1280, 0, 0, 1080]), None);
+    fn edge_direct_requires_the_original_pin() {
+        let pin = Pin {
+            id: "EDGE-A".into(),
+            edge_bus: Some("3-1".into()),
+        };
+        assert_eq!(pin.retarget("edge-a"), pin);
+        assert!(pin.retarget("EDGE-B").edge_bus.is_none());
+        assert!(pin.retarget("").retarget("EDGE-A").edge_bus.is_none());
     }
 
     #[test]
@@ -640,23 +566,19 @@ mod tests {
         assert_eq!(Pin::load(&path).unwrap(), Pin::default());
         let pin = Pin {
             id: r"\\?\DISPLAY#EDGE#1".into(),
-            mouse: false,
-            refresh_cursor: false,
-            hide_arrow: true,
+            edge_bus: Some("2-4".into()),
         };
         fs::write(&path, br#"{"id":"edge-a","mouse":false}"#).unwrap();
         let legacy = Pin::load(&path).unwrap();
-        assert!(legacy.refresh_cursor && !legacy.mouse && !legacy.hide_arrow);
+        assert_eq!(legacy.edge_bus, None);
         let previous: Pin =
-            serde_json::from_str(r#"{"id":"edge-a","mouse":true,"refresh_cursor":true}"#).unwrap();
-        assert!(!previous.hide_arrow && !Pin::default().hide_arrow);
+            serde_json::from_str(r#"{"id":"edge-a","updd":true,"refresh_cursor":true}"#).unwrap();
+        assert!(previous.edge_bus.is_none());
         pin.save(&path).unwrap();
         assert_eq!(Pin::load(&path).unwrap(), pin);
         Pin {
             id: pin.id.to_ascii_lowercase(),
-            mouse: false,
-            refresh_cursor: false,
-            hide_arrow: true,
+            edge_bus: Some("2-4".into()),
         }
         .save(&path)
         .unwrap();

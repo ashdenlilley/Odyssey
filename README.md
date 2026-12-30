@@ -1,23 +1,38 @@
-# Odyssey 0.6.1
+# Odyssey 0.6.4-beta.1
 
-Odyssey is an independent, free cockpit companion for Star Citizen Alpha 5.0 and the 2560 × 720 Corsair Xeneon Edge. It runs on the gaming PC. It is neither endorsed nor supported by RSI or Cloud Imperium Games.
+Odyssey is a free cockpit companion for Star Citizen Alpha 5.0 on a Windows gaming PC with a 2560 × 720 Corsair Xeneon Edge. It is an independent fan project. RSI and Cloud Imperium Games do not support or endorse it.
 
-## What changed in 0.6.1
+## Install on Windows
+
+Set the Edge to **Extend**, landscape, 2560 × 720 in Windows Display settings. Use the x64 build with the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) and WebGL 2 graphics support. Run Odyssey as your normal Windows user.
+
+- **Windows Setup** installs Odyssey for the current user under `%LOCALAPPDATA%\Programs\Odyssey`. Launch the app from the **Odyssey** folder in the Start menu. The **Download and install Edge Direct (Beta)** component is unchecked by default. Select it if you want Setup to download the optional usbipd-win service. Sharing a device requires a separate confirmation.
+- **Portable ZIP** users should extract the entire folder and launch `odyssey.exe`. Keep the supplied loader and support files beside the executable. The ZIP includes the offline USB service installer. Ordinary Windows touch and telemetry work without the service.
+
+### Add ship models
+
+Choose the folder containing your GLBs during Setup to import an existing collection, or open **Start → Odyssey → Ship models** and copy the files there. The Windows library lives at `%LOCALAPPDATA%\Odyssey\SCmodels` and survives app upgrades and removal. Import copies missing files and leaves the originals in place. The private installer then adds only missing model files. Keep private packages and models out of public downloads. Restart Odyssey after changing files. See [model lookup](#model-lookup) for portable collections and overrides.
+
+### Choose touch input
+
+**Windows** is the default. A normal touch can bring Odyssey to the foreground. Keyboard shortcuts require Star Citizen in front. To send touches directly to Odyssey from the Edge during flight, try **Edge Direct (Beta)**. It takes exclusive control of the Edge’s USB touchscreen during testing and use. Keep a physical mouse and keyboard available.
+
+1. Read the [Edge Direct setup and recovery guide](docs/edge-direct.md) before sharing a device. With Odyssey closed, install usbipd-win if needed. If you skipped the Setup component, use `.\Edge-Direct.ps1 -DownloadInstall` in Administrator PowerShell in the Odyssey folder. For offline installation from the portable ZIP, use `.\Edge-Direct.ps1 -Install`.
+2. Open **Start → Odyssey → Set up Edge Direct (Beta)** or run `.\Edge-Direct.ps1 -Configure` in the portable folder. Choose **S**, verify the Edge’s USB bus ID and confirm the device in the administrator window. Keep the original bus ID for removal.
+3. Launch Odyssey, select the Edge under **Settings → Enforce display**, then open **Touch input → Test Edge Direct**. In the 30-second preview, drag two fingers and check the dots. Lift both fingers and click **Keep Edge Direct** with the mouse. Closing the panel or letting the timer expire cancels the trial.
+4. With the ship parked, bring Star Citizen to the foreground. Check page taps, scrolling, ship rotation, steering and the game menus. This beta still needs [physical Edge and in-game verification](docs/validation-0.6.4-beta.1.md).
+
+To return to ordinary touch, use the mouse to choose **Touch input → Windows**. Closing Odyssey also releases the touchscreen, leaving the saved preference intact. USB sharing persists until you undo it. See [removing Odyssey](#removing-odyssey).
+
+## Cockpit features
 
 - **Master mode** cycles the ship’s mode from the lower left of the projection, the LAND and quantum strips, and the gunner toolbar. Use the advertised SDK action or assign the same **Cycle Master Mode (Short Press)** shortcut in the game and **Settings → Key bindings**.
 - **All doors**, **Door locks** and **Item ports** each have one toggle. Door readings come from the ship. The SDK does not report item port position.
-- **Settings → Enforce display** includes an optional **Hide arrow** fallback. Leave it off initially. Odyssey now leaves cursor selection to the game on the protected touch surface. See [pointer recovery and menu behaviour](docs/controls.md#pointer-recovery-and-game-menus).
 - Boost exhaust eases between readings and fades on release. High-G alerts have been removed. Live and recorded acceleration remain available.
-- The [0.6.1 verification report](docs/validation-0.6.1.md) separates automated coverage from physical Edge checks.
-
-## Features introduced in 0.6.0
-
 - **Settings → Cockpit** controls night brightness, automatic quantum view, operator layouts, pinning, swipe favourites and six QCK positions per ship and seat.
 - **LAND → 3D** lets you spin the ship over a level reference with location colours. Tap the checklist to choose its items. The five-second radar trace, clearance trend and touchdown grading use measured values.
-- **Quantum Travel → Expand quantum view** opens a full-width transit display. A new **Quantum** demo exercises the entry, countdown and return.
+- **Quantum Travel → Expand quantum view** opens a full-width transit display. The **Quantum** demo exercises the entry, countdown and return.
 - **LOG → Debrief & replay** opens the local flight recorder. Inspect the last minute without affecting the live display or sending commands. Session summary history is opt-in.
-- **Settings → Enforce display → Cursor recovery** can request a cursor refresh from the game when a Windows arrow appears after protected touch. The last check appears here. This is experimental.
-- [Roadmap audit and test coverage](docs/validation-0.6.0.md) lists known limits, including tests that still require a Windows gaming PC.
 
 ## Try the landing assistant
 
@@ -29,29 +44,30 @@ Use [the controls guide](docs/controls.md) for survival alerts, voice tests, boo
 
 ## First flight
 
-1. Set the Edge to **Extend** in Windows Display settings, landscape, 2560 × 720. Use the Windows x64 package. Extract the entire folder before opening the app. Program Files is supported. Run Odyssey as your normal Windows user. Keep `WebView2Loader.dll` beside `odyssey.exe` if supplied. The PC needs the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) and WebGL 2 graphics support.
-2. Keep your `SCmodels` folder beside `odyssey.exe`. The private Windows archive already includes the local GLBs. Do not upload or redistribute that archive. The smaller build and the source tree exclude models.
-3. Launch `odyssey.exe`. Without a saved pin it selects the first 2560 × 720 screen and opens fullscreen there. If you need to move the window, use the gear menu or F11. Start with `odyssey.exe --windowed` to skip display detection.
-4. Try the **Demo** first. It opens a simulated Origin 600i cockpit and sends no game inputs. Use the gear menu to switch between **Cockpit**, **Landing**, **Quantum**, **On foot**, **EVA** and **Gunner** examples. Tap the page name at either bottom edge to choose a display. The arrows cycle pages. Scroll long lists vertically. For a preview of the animated warnings, tap **Demo → Missile test** or tap **Decoy** and **Noise / Chaff** in QCK. Tap a system lamp for Diagnostics or a central ship alert for Alert history. Tap the power symbol to wake an off display.
-5. In Star Citizen, go to **Options → Comms, FOIP, VR & Head Tracking**. Leave **Local Services Access** on **Local Only** and switch **Game Telemetry** to **Yes**. Copy the **Game Telemetry Passphrase**. In Odyssey, tap **Demo**, paste that passphrase and press **Connect**. The default local port is 2942. On Windows **Save on this PC** starts on. Turn it off before connecting if this is a one-time session. Close the dialog and enter a pilot seat. Use the telemetry passphrase only. Your RSI account password is never needed.
-6. Tap either display title → **QCK**. Choose **Flight** for countermeasures, cruise, ATC, lights, gear, doors, port locks and the map. **Systems** contains flight ready and the three power switches. **Keys** opens the shortcut editor. A bright notch on a tile denotes a reported active state. Counts come from the countermeasure readout.
-7. **Keyboard shortcuts** and **Keep game focused** start on for a new Windows profile. If you imported an older profile, check both in **Settings → Key bindings**. Use **Restore defaults** only if you intend to replace your QCK key assignments, then tap **Save changes**. The [5.0 keyboard reference](docs/bindings.md) covers the 16 QCK commands and Master mode. Doors, door locks and short-press master mode have no preset key. Assign matching keys in both apps, or use available SDK actions.
-8. Open **Settings → Enforce display** and tap the Edge. Leave **Keep mouse off pinned display** on. Use Alt+Tab to focus Odyssey for typing, then return to Star Citizen. Wait for the small green shield beside the connection label before testing touch. While parked, change pages and orbit the hologram. Confirm the game remains active, then try the headlights. The shield means the Windows touch layer is running. Only a test with your touch driver can confirm uninterrupted steering. See [focus, pinning and recovery](docs/controls.md).
-9. **Live** with a green icon means fresh telemetry is arriving. A green shield indicates active touch protection. The Telemetry panel shows command availability separately. To also use direct game actions, enable **Game Telemetry Actions** in Star Citizen, tap the connection indicator and choose **Enable SDK actions**. **Armed** confirms this session's opt-in. Configured keys have priority on QCK for taps. A tile marked **SDK** uses an action advertised by the game. The Controls page combines duplicate door and port controls into their preferred route. For read-only use turn off keyboard shortcuts and leave SDK actions disabled.
+1. Open Odyssey. Before you save a display pin, the app chooses the first 2560 × 720 screen. Use **Settings → Enforce display** to pin the Edge. Start with `odyssey.exe --windowed` to bypass display selection and Edge Direct for one launch.
+2. Try **Demo**. It opens a simulated Origin 600i cockpit and sends no game inputs. Use the gear menu to choose **Cockpit**, **Landing**, **Quantum**, **On foot**, **EVA** or **Gunner**. Tap a page name to choose a display. The arrows cycle pages. Try **Missile test**, **Decoy** or **Noise / Chaff** to preview warnings and animations.
+3. In Star Citizen, go to **Options → Comms, FOIP, VR & Head Tracking**. Leave **Local Services Access** on **Local Only** and switch **Game Telemetry** to **Yes**. In Odyssey, tap **Demo**, paste the **Game Telemetry Passphrase** and press **Connect**. The default local port is 2942. **Save on this PC** starts on in Windows. Switch it off first for a one-time connection. Use only the telemetry passphrase. Your RSI account password is never needed.
+4. Enter a pilot seat. **Live** indicates fresh telemetry. **Armed** means Odyssey has enabled SDK actions advertised by the game. Enable **Game Telemetry Actions** in Star Citizen too. Odyssey defaults to SDK actions on and remembers your choice in the connection panel. See [telemetry and command availability](docs/telemetry.md).
+5. Tap either MFD title → **QCK**. Choose **Flight** for countermeasures, cruise, ATC, lights, gear, doors, port locks and the map. **Systems** contains flight ready and the power switches. A bright notch on a tile indicates a reported active state. Counts come from the countermeasure readout.
+6. Check **Settings → Key bindings** against the [5.0 keyboard reference](docs/bindings.md). **Keyboard shortcuts** start on for new Windows profiles. Configured keys take priority for QCK taps. The door toggles and short-press master mode have no preset key. Assign matching keys in both apps or use an advertised SDK action. For read-only use, disable both keyboard shortcuts and SDK actions.
 
-## Updating from 0.1 through 0.5
+## Updating Odyssey
 
-Close Odyssey. If you expect to roll back, first back up the Odyssey user folder. Older builds may reject new settings fields. To avoid downloading the same models again, extract the small Windows archive and place its contents beside your existing `SCmodels` folder. Replace the old executable and loader together. Use the private archive instead for a new installation with all models.
+Close Odyssey first. Back up `%LOCALAPPDATA%\Odyssey` before testing a beta if you plan to roll back. Earlier versions may reject new settings fields. Run Setup under the same Windows account to reuse the saved profile and model library. When moving from a portable build, use Setup’s folder import for any models beside the old executable. If your launch watcher points to an older folder, uninstall it there and reinstall it from the new folder.
 
-Upgrading from 0.4, 0.5 or 0.6.0 preserves your saved port, passphrase, MFD choices, theme, audio, shortcuts and display pin on the same Windows account. If the launch watcher still points to an older folder, uninstall it there and install it in the new folder. Versions before 0.4 kept the passphrase in memory. Enter it once in 0.6.1. Your Windows profile then reconnects on launch if **Save on this PC** is on. **Forget passphrase** removes the saved copy while keeping the active session. **Use demo** disconnects. Launch `odyssey.exe --demo` for one session without auto-connect.
+Older display pins and shortcut assignments carry over. Edge Direct requires its own test and opt-in. Builds before 0.4 kept the telemetry passphrase in memory, so enter it once for this release. **Forget passphrase** removes the saved copy while keeping the current connection. **Use demo** disconnects. Launch `odyssey.exe --demo` for one session without auto-connect.
 
-When upgrading from a version before 0.4 the colour choice resets to **Automatic** to clear any old manufacturer lock. Select a swatch again to lock it. The update preserves the existing shortcut profile. In **Settings → Key bindings**, check **Keep game focused** and tap **Save changes** if you turn it on.
+Odyssey stores [WebView2 user data](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/user-data-folder) in `%LOCALAPPDATA%\Odyssey\WebView2`. This avoids the older startup error about creating a browser data folder under Program Files. Existing `controls.json` beside the executable is imported if the Windows account has no saved Odyssey keyboard profile.
 
-Since 0.2.0, Odyssey stores its [WebView2 user data](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/user-data-folder) in `%LOCALAPPDATA%\Odyssey\WebView2`. This addresses the startup error about creating a data directory under Program Files. Older WebView display preferences may need to be selected again. Existing `controls.json` beside the executable is imported once if the Windows account has no Odyssey profile. This preserves both enabled and disabled options.
+## Removing Odyssey
+
+1. If you enabled Edge Direct, select **Touch input → Windows** with a physical mouse, then close Odyssey. If you installed the [launch watcher](#optional-launch-with-star-citizen), run its `-Uninstall` command.
+2. **Undo USB sharing before uninstalling Odyssey.** Open **Start → Odyssey → Set up Edge Direct (Beta)**, choose **U** and confirm the original USB bus ID. Portable users can run `.\Edge-Direct.ps1 -Configure` and choose **U**. Follow the [recovery guide](docs/edge-direct.md) if the device has moved.
+3. Remove **Odyssey (Beta)** through Windows **Installed apps** or delete the extracted portable folder after preserving any local models. The uninstaller leaves the user profile, model library and usbipd-win in place. If the USB service was dedicated to Odyssey, you can uninstall it separately after undoing sharing.
 
 ## Optional launch with Star Citizen
 
-Open PowerShell in the extracted Windows folder. First check the bundle, then install the current user's watcher.
+Open PowerShell in `%LOCALAPPDATA%\Programs\Odyssey` or the extracted portable folder. First check the bundle, then install the current user's watcher.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Watch-Odyssey.ps1 -Check
@@ -66,7 +82,7 @@ The script is unsigned. If Windows blocks a downloaded file, check the source an
 
 When telemetry reports vehicle controls, Odyssey shows the cockpit and restores your two MFD pages. Walking aboard or riding as a passenger keeps the pilot view until controls become available. Operating a turret opens a separate gunner station with weapon readiness and available firing settings. On foot and in EVA, the left panel shows location and environment, the center shows a rotatable pilot with vitals, and the right panel shows the tracked objective, timer, balance, CrimeStat and local law. **Performance** and **QCK** open on demand. Unavailable readings disappear.
 
-The Windows pin keeps Odyssey fullscreen above ordinary windows. System dialogs and other topmost apps can still appear. If Windows removes the Edge, Odyssey minimizes and waits for the saved display. To recover after a cable or dock change, close Odyssey using its taskbar icon, then launch `odyssey.exe --windowed` from its directory. Use **Enforce display → Unlock display** or choose the new monitor.
+The Windows pin keeps Odyssey fullscreen above ordinary windows. System dialogs and other topmost apps can still appear. If Windows removes the Edge, Odyssey minimises and waits for the saved display. To recover after a cable or dock change, close Odyssey using its taskbar icon, then open **Start → Odyssey → Odyssey (windowed recovery)**. Portable users can run `odyssey.exe --windowed` from its directory. Use **Enforce display → Unlock display** or choose the new monitor.
 
 The built-in pilot is an original 3D anatomical projection. Its whole-body tint follows the reported health gauge. Downed and death events briefly display a warning. The 5.0 data does not locate injuries. To substitute your own model, put a trusted self-contained, upright, posed `pilot.glb` in `SCmodels` and restart. Face forward along +Z with +Y up. Bake the pose into static meshes. The hologram uses geometry and normals, so textures, skinning, and animation clips are unnecessary. A failed load falls back to the built-in pilot.
 
@@ -104,7 +120,14 @@ Tap the connection indicator → **Signals** to compare the incoming frame numbe
 
 ## Model lookup
 
-The desktop app checks `--models PATH`, then the `ODYSSEY_MODELS` environment variable, then `SCmodels` beside the executable, `Developer/SCmodels` under your home directory and finally `SCmodels` in the working directory. Restart after changing files. The app indexes self-contained GLBs in that directory without traversing subfolders or symbolic links. Model names can contain ASCII letters, digits, hyphens and underscores.
+The desktop app uses one model folder at a time. An explicit `--models PATH` takes priority over `ODYSSEY_MODELS`. Either override selects that exact folder, even when empty. Without an override, Windows looks for the first folder with an indexable GLB in this order.
+
+1. `%LOCALAPPDATA%\Odyssey\SCmodels` (**Start → Odyssey → Ship models**)
+2. `SCmodels` beside `odyssey.exe`
+3. `%USERPROFILE%\Developer\SCmodels`
+4. `SCmodels` in the current working directory
+
+Keep the full collection together. Even a single eligible file in the Windows library selects it ahead of the legacy folders. Restart after changes. The app indexes self-contained GLBs directly in the selected directory and skips subfolders and symbolic links. Filenames can contain ASCII letters, digits, hyphens and underscores before the `.glb` extension.
 
 A class such as `ORIG_600i` maps to `orig_600i.glb`. The Idris-P also matches the local `aegs_idris_p_fw_25.glb` when no exact base file exists. The Idris-M stays separate. Search accepts punctuation such as `Idris-P`. The app also tries a normalized display name, known aliases and a model family match. Variants may share a base hull. Use the ship selector to correct a mismatch. Only load trusted local files.
 
@@ -112,11 +135,11 @@ A class such as `ORIG_600i` maps to `orig_600i.glb`. The Idris-P also matches th
 
 The Rust host reads the local game service through CIG's [5.0 SDK](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/). The desktop app sends no telemetry to an external service. Replay samples stay in memory. **Save locally** in LOG stores a limited session history on this device, including place and objective names. Use LOG to clear it. Windows can save the game telemetry passphrase separately for this account. Disconnect by selecting **Use demo** or exiting. Loss of fresh telemetry removes readings and disables live controls. No telemetry event presses a key. The app sends a single action only on user input and does not retry rejected actions.
 
-Open **User → Open profile.cmd** from the extracted folder, or press Win+R and open `%LOCALAPPDATA%\Odyssey`. The version-independent [user profile](docs/controls.md) stores port, MFD pages, theme, heading, guidance and alert options in `settings.json`, shortcuts in `controls.json` and the display pin in `display.json`. `telemetry.dpapi` is the optional Windows-protected secret for this user and port. Keep the profile in place across upgrades. When moving to another PC, copy only preferences and re-enter the passphrase. Choose the new display if needed. Keep personal models and credentials out of source control. For this private build, send support or privacy questions to the project maintainer through the original Odyssey workspace conversation. Never include a passphrase or a live telemetry dump in a public report.
+Press Win+R and open `%LOCALAPPDATA%\Odyssey`, or use **User → Open profile.cmd** in the portable folder. The version-independent [user profile](docs/controls.md) stores port, SDK preference, MFD pages, theme, heading, guidance and alert options in `settings.json`, shortcuts in `controls.json` and the display pin and touch source in `display.json`. `telemetry.dpapi` is the optional Windows-protected secret for this user and port. Keep the profile in place across upgrades. When moving to another PC, copy only preferences and re-enter the passphrase. Choose the new display if needed. Keep personal models and credentials out of source control. For this private build, send support or privacy questions to the project maintainer through the original Odyssey workspace conversation. Never include a passphrase or a live telemetry dump in a public report.
 
 ## Build and verify
 
-See [0.6.1 validation and hardware checks](docs/validation-0.6.1.md). The executable contains the frontend, 38 spoken cues, three alert tones and fonts. Rust owns the window, indexed model file access, gRPC connection, stale-frame checks, actions and Windows input. The embedded WebView2 UI uses Three.js, the meshoptimizer decoder and a custom normal/depth shader. The renderer combines static geometry per ship, renders the 840 × 538 cockpit and 1120 × 538 landing views with supersampled hulls and avoids idle redraws. The host wakes on new telemetry and sends the newest view if the UI falls behind. No Node server is needed for desktop use.
+See [0.6.4-beta.1 validation and hardware checks](docs/validation-0.6.4-beta.1.md). The executable contains the frontend, 38 spoken cues, three alert tones and fonts. Rust owns the window, indexed model file access, gRPC connection, stale-frame checks, actions and Windows input. The embedded WebView2 UI uses Three.js, the meshoptimizer decoder and a custom normal/depth shader. The renderer combines static geometry per ship, renders the 840 × 538 cockpit and 1120 × 538 landing views with supersampled hulls and avoids idle redraws. The host wakes on new telemetry and sends the newest view if the UI falls behind. No Node server is needed for desktop use.
 
 Use current stable Rust with the MSVC build tools on Windows, Node 24 or newer, npm, Git and `protoc` on PATH. From the source folder run the following commands.
 
@@ -127,7 +150,7 @@ cargo test --locked
 cargo build --release --locked
 ```
 
-Run `target/release/odyssey.exe` on Windows or `target/release/odyssey` on macOS. The manual Windows workflow in `.github/workflows/windows.yml` produces an MSVC build with documentation and notices. The supplied portable build was cross-compiled for x86_64-pc-windows-gnullvm and includes the matching x64 WebView2 loader. It is unsigned. Neither live Windows input nor a physical Xeneon Edge was available for this build's checks.
+Run `target/release/odyssey.exe` on Windows or `target/release/odyssey` on macOS. The manual Windows workflow in `.github/workflows/windows.yml` produces an MSVC build with documentation and notices. The per-user installer uses NSIS and `scripts/odyssey.nsi`. The supplied portable build was cross-compiled for x86_64-pc-windows-gnullvm and includes the matching x64 WebView2 loader. It is unsigned. Neither live Windows input nor a physical Xeneon Edge was available for this build's checks.
 
 The local development preview uses `npm run preview` and serves simulated data on the loopback interface. It uses `ODYSSEY_MODELS` or the home directory's `Developer/SCmodels`. The browser test harness needs local Google Chrome. Run `npm test` for touch, display and simulated IPC checks, `npm run models` to exercise the GLB catalog, `npm run clearance` for hull-to-glass fit, and `npm run render` for a native-resolution screenshot. Run `npm run motion` to measure animated WebGL submissions at 2560 × 720 in hardware-accelerated Chrome with the Arrow, 600i, Polaris, pilot and, when available, Idris-P. This uses a simulated 20 Hz stream and measures browser timing. Physical panel and in-game frame rates can differ. Rust tests use CIG's local mock game service. The reference captures used for comparison are linked in the documentation.
 

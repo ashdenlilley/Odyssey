@@ -82,8 +82,9 @@ try {
   await emit('init', {
     windows: true,
     profile: { settings: null },
-    keyConfig: { defaults, bindings: defaults, keys: ['lights', 'gear'], enabled: true, restore_focus: true },
+    keyConfig: { defaults, bindings: defaults, keys: ['lights', 'gear'], enabled: true },
   });
+  await emit('edge', { enabled: true, ready: true, signal: true });
   await shot('cockpit');
   await check('cockpit');
   await tap('#setup');

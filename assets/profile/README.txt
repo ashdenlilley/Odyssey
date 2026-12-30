@@ -1,17 +1,23 @@
-ODYSSEY   /   USER PROFILE
+ODYSSEY 0.6.4-beta.1   /   USER PROFILE
 
-Run Odyssey once, then use Open profile.cmd to open your profile in Explorer.
-You can also press Win+R and open %LOCALAPPDATA%\Odyssey.
+Run Odyssey once, then use Open profile.cmd. You can also press Win+R
+and open %LOCALAPPDATA%\Odyssey.
 
-Odyssey keeps the active profile outside versioned installations. Leave the
-profile in place when unpacking an update. The User folder in the ZIP contains
-this guide and the folder shortcut only.
+Setup installs the app in %LOCALAPPDATA%\Programs\Odyssey. Installed
+and portable builds use the same per-user profile and model library.
 
-settings.json     Telemetry port, save choice, screens, theme, heading and audio
-controls.json     Saved shortcuts and focus protection
-display.json      Display pin and mouse option
-telemetry.dpapi   Optional encrypted passphrase for your Windows user and port
+settings.json     Port, save choice, SDK actions, MFD pages, theme and audio
+controls.json     Keyboard shortcuts and enable switch
+display.json      Pinned display and optional Edge Direct USB bus ID
+telemetry.dpapi   Optional encrypted passphrase for this account and port
+SCmodels          Ship models and optional pilot.glb
 
-To move PCs, close Odyssey and copy the JSON preferences only. Select the
-display again if needed and re-enter the telemetry passphrase. Never share
-your passphrase, telemetry.dpapi or the WebView2 user data folder.
+Open Start > Odyssey > Ship models to add GLBs. Restart after changes.
+To move PCs, close Odyssey. Transfer settings.json, controls.json and
+your own model files. Pin the new display and enter the telemetry
+passphrase again. Never share your passphrase, telemetry.dpapi or WebView2.
+
+Before removing Odyssey, return Touch input to Windows and close the app.
+If you shared the Edge, open Set up Edge Direct (Beta) in the Odyssey Start
+menu folder and choose U to undo sharing. See docs/edge-direct.md.
+Uninstalling Odyssey leaves this profile, the library and usbipd-win intact.

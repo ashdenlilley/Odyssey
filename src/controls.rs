@@ -33,24 +33,14 @@ const RETIRED: [&str; 6] = [
     "close_ports",
 ];
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Config {
     enabled: bool,
-    restore_focus: bool,
     bindings: Chords,
-}
-
-// A missing legacy option or unreadable key file must not silently disable
-// the separate touch layer. Leave shortcuts off until validation succeeds.
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            restore_focus: true,
-            bindings: Chords::new(),
-        }
-    }
+    // Accept older profiles without carrying this option into new settings.
+    #[serde(rename = "restore_focus", skip_serializing)]
+    _legacy: serde::de::IgnoredAny,
 }
 
 impl Config {
@@ -61,8 +51,8 @@ impl Config {
         }
         Self {
             enabled: true,
-            restore_focus: true,
             bindings,
+            ..Self::default()
         }
     }
 }
@@ -71,7 +61,6 @@ impl Config {
 #[serde(deny_unknown_fields)]
 struct Changes {
     enabled: Option<bool>,
-    restore_focus: Option<bool>,
     #[serde(default)]
     bindings: Chords,
 }
@@ -140,7 +129,6 @@ impl Controls {
     pub fn settings(&self) -> Value {
         json!({
             "enabled": self.config.enabled,
-            "restore_focus": self.config.restore_focus,
             "bindings": self.config.bindings,
             "defaults": defaults(),
             "keys": self.actions(),
@@ -156,7 +144,6 @@ impl Controls {
         let changes: Changes = serde_json::from_value(data).map_err(|e| e.to_string())?;
         let mut config = self.config.clone();
         config.enabled = changes.enabled.unwrap_or(config.enabled);
-        config.restore_focus = changes.restore_focus.unwrap_or(config.restore_focus);
         // The editor can only update active settings. Legacy shortcuts round
         // trip from disk unchanged, even when saving a complete settings form.
         for (name, chord) in changes.bindings {
@@ -177,8 +164,6 @@ impl Controls {
         }
         replace_file(path, source.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
         *self = next;
-        #[cfg(windows)]
-        win::set_focus_policy(self.config.restore_focus);
         Ok(())
     }
 
@@ -190,22 +175,11 @@ impl Controls {
         }
     }
 
-    #[cfg(windows)]
-    pub fn keep_game_focused(&self) -> bool {
-        self.config.restore_focus
-    }
-
-    #[cfg(windows)]
-    pub fn attach_window(&self, hwnd: isize) -> bool {
-        win::set_focus_policy(self.config.restore_focus);
-        win::attach(hwnd)
-    }
-
     pub fn trigger(&self, action: &str) -> Result<(), String> {
         let keys = self.bindings.get(action).ok_or("Shortcut not configured")?;
         #[cfg(windows)]
         {
-            win::send(keys, self.config.restore_focus)
+            win::send(keys)
         }
         #[cfg(not(windows))]
         {
@@ -305,10 +279,6 @@ pub(crate) use win::is_game;
 
 #[cfg(windows)]
 mod win {
-    use std::{
-        cell::Cell,
-        time::{Duration, Instant},
-    };
     use windows_sys::Win32::{
         Foundation::{CloseHandle, HWND},
         System::Threading::{
@@ -316,27 +286,9 @@ mod win {
         },
         UI::{
             Input::KeyboardAndMouse::*,
-            Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-            WindowsAndMessaging::*,
+            WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId},
         },
     };
-
-    // No callback points at application data that could be moved or dropped.
-    #[derive(Clone, Copy)]
-    struct Activation {
-        app: HWND,
-        previous: HWND,
-        at: Instant,
-    }
-    thread_local! {
-        static CLICK: Cell<Option<Activation>> = const { Cell::new(None) };
-        static RESTORE_FOCUS: Cell<bool> = const { Cell::new(false) };
-    }
-
-    pub(super) fn set_focus_policy(restore_focus: bool) {
-        CLICK.set(None);
-        RESTORE_FOCUS.set(restore_focus);
-    }
 
     pub(crate) fn is_game(hwnd: HWND) -> bool {
         if hwnd.is_null() {
@@ -365,91 +317,12 @@ mod win {
         }
     }
 
-    pub(super) fn attach(hwnd: isize) -> bool {
-        // SAFETY: Called on Odyssey's UI thread for its own top-level window.
-        unsafe { SetWindowSubclass(hwnd as HWND, Some(on_window), 1, 0) != 0 }
-    }
-
-    const CHECK_ACTIVATION: u32 = WM_APP + 20;
-
-    unsafe extern "system" fn on_window(
-        hwnd: HWND,
-        msg: u32,
-        wp: usize,
-        lp: isize,
-        id: usize,
-        _: usize,
-    ) -> isize {
-        // SAFETY: Only Odyssey's own window is subclassed. The original
-        // parameters go to the next procedure for all unhandled messages.
-        unsafe {
-            match msg {
-                WM_MOUSEACTIVATE if RESTORE_FOCUS.get() && is_game(GetForegroundWindow()) => {
-                    return MA_NOACTIVATE as isize;
-                }
-                WM_POINTERACTIVATE if RESTORE_FOCUS.get() && is_game(GetForegroundWindow()) => {
-                    return PA_NOACTIVATE as isize;
-                }
-                WM_ACTIVATE => {
-                    // WA_CLICKACTIVE, not minimized. Clear on every other
-                    // activation, including keyboard switches and focus loss.
-                    CLICK.set(
-                        (RESTORE_FOCUS.get() && wp == WA_CLICKACTIVE as usize && lp != 0).then(
-                            || Activation {
-                                app: hwnd,
-                                previous: lp as HWND,
-                                at: Instant::now(),
-                            },
-                        ),
-                    );
-                    // If a touch driver activated the WebView despite the
-                    // no-activate replies, recheck after activation finishes.
-                    // This covers passive gestures, even with keys disabled.
-                    if CLICK.get().is_some() {
-                        PostMessageW(hwnd, CHECK_ACTIVATION, 0, 0);
-                    }
-                }
-                CHECK_ACTIVATION => {
-                    if CLICK.get().is_some() {
-                        let _ = game_window(RESTORE_FOCUS.get());
-                    }
-                    return 0;
-                }
-                WM_NCDESTROY => {
-                    CLICK.set(None);
-                    RemoveWindowSubclass(hwnd, Some(on_window), id);
-                }
-                _ => {}
-            }
-            DefSubclassProc(hwnd, msg, wp, lp)
+    pub(super) fn send(keys: &[u16]) -> Result<(), String> {
+        // SAFETY: Only observe the foreground window. Never activate a game.
+        let hwnd = unsafe { GetForegroundWindow() };
+        if !is_game(hwnd) {
+            return Err("Focus Star Citizen before using a shortcut".into());
         }
-    }
-
-    fn game_window(restore_focus: bool) -> Result<HWND, String> {
-        let click = CLICK.take();
-        // SAFETY: Restoring focus is optional and limited to a single recent
-        // click that directly transferred focus from the game to Odyssey.
-        unsafe {
-            let current = GetForegroundWindow();
-            if is_game(current) {
-                return Ok(current);
-            }
-            if let Some(click) = click
-                && restore_focus
-                && current == click.app
-                && click.at.elapsed() < Duration::from_secs(1)
-                && is_game(click.previous)
-                && GetForegroundWindow() == current
-                && SetForegroundWindow(click.previous) != 0
-                && GetForegroundWindow() == click.previous
-            {
-                return Ok(click.previous);
-            }
-        }
-        Err("Focus Star Citizen before using a shortcut".into())
-    }
-
-    pub(super) fn send(keys: &[u16], restore_focus: bool) -> Result<(), String> {
         let mut events = Vec::with_capacity(keys.len() * 2);
         for &key in keys {
             // SAFETY: Only validated virtual keys reach this function.
@@ -473,7 +346,6 @@ mod win {
                 },
             });
         }
-        let hwnd = game_window(restore_focus)?;
         // SAFETY: Every union above holds a KEYBDINPUT. The buffer is alive
         // throughout SendInput and contains one chord in one ordered batch.
         unsafe {
@@ -526,14 +398,18 @@ mod tests {
     }
 
     #[test]
-    fn fallback_preserves_focus_without_enabling_keys() {
-        for c in [Controls::default(), Controls::parse("{}").unwrap()] {
-            assert!(c.config.restore_focus);
+    fn retired_focus_setting_is_ignored_without_enabling_keys() {
+        for c in [
+            Controls::default(),
+            Controls::parse("{}").unwrap(),
+            Controls::parse(r#"{"restore_focus":false}"#).unwrap(),
+            Controls::parse(r#"{"restore_focus":true}"#).unwrap(),
+        ] {
+            assert!(c.settings().get("restore_focus").is_none());
             assert!(!c.config.enabled);
             assert!(c.bindings.is_empty());
         }
-        let disabled = Controls::parse(r#"{"restore_focus":false}"#).unwrap();
-        assert!(!disabled.config.restore_focus);
+        assert!(Controls::parse(r#"{"unknown":true}"#).is_err());
     }
 
     #[test]
@@ -542,7 +418,8 @@ mod tests {
         let c = Controls::load(&path).unwrap();
         let data = c.settings();
         assert_eq!(data["enabled"], true);
-        assert_eq!(data["restore_focus"], true);
+        assert!(data.get("restore_focus").is_none());
+        assert!(!fs::read_to_string(&path).unwrap().contains("restore_focus"));
         assert_eq!(data["defaults"]["landing_request"], "LAlt+N");
         assert_eq!(data["bindings"]["noise"], "J");
         assert_eq!(data["bindings"]["doors"], "");
@@ -606,7 +483,7 @@ mod tests {
         assert_eq!(c.bindings.len(), 2);
         assert_eq!(c.bindings["power_reset"], [0x78]);
         assert_eq!(c.bindings["gear"], [0xa4, 0x4e]);
-        assert!(!c.config.restore_focus);
+        assert!(!fs::read_to_string(&path).unwrap().contains("restore_focus"));
         c.save(&path, json!({"bindings":{"gear":"","doors":"RShift+F7"}}))
             .unwrap();
         assert_eq!(c.bindings["doors"], [0xa1, 0x76]);

@@ -148,11 +148,3 @@ export function faces(shields, mini = false) {
     })
     .join('')}</svg>`;
 }
-
-export function connectionIcon(protectedTouch) {
-  return protectedTouch
-    ? '<span class="safe touch-guard" role="img" aria-label="Touch guard active" title="Touch guard active">' +
-        icon('shields', 23) +
-        '</span>'
-    : icon('link', 22);
-}

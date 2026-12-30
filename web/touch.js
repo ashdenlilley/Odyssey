@@ -1,6 +1,5 @@
-// WebView2 can explicitly activate its host when the user touches a child HWND.
-// While the native layer owns a contact it supplies normalized client coordinates.
-// Never forward a gesture to a different button, station, or telemetry session.
+// Edge Direct supplies display-relative contacts without activating the WebView.
+// Never forward a gesture to another control, seat or telemetry session.
 export function touchBridge(s, notice) {
   const fingers = new Map();
   // A keyed MFD cell can be recycled in-place during a second touch or

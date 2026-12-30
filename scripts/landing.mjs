@@ -135,7 +135,6 @@ try {
     bindings: defaults,
     defaults,
     enabled: false,
-    restore_focus: true,
   };
   await emit('init', {
     windows: true,

@@ -5,9 +5,15 @@
 1. In Star Citizen, open **Options → Comms, FOIP, VR & Head Tracking**. Keep **Local Services Access** on **Local Only**.
 2. Set **Game Telemetry** to **Yes**. Copy the **Game Telemetry Passphrase** into Odyssey. The standard port is **2942**. This passphrase belongs to the telemetry service. Never enter a game account password.
 3. Take a pilot seat for vehicle data. The service can connect in menus or on foot, when there may be no ship to display.
-4. For the optional performance readings, enable **Game Telemetry Debug Info**. For SDK controls, enable **Game Telemetry Actions** in the game and arm those controls in Odyssey. Windows [keyboard shortcuts](controls.md) are separate and enabled by default on fresh profiles. For read-only use, disable keyboard shortcuts as well as SDK controls.
+4. For the optional performance readings, enable **Game Telemetry Debug Info**. For SDK controls, enable **Game Telemetry Actions** in the game. Odyssey enables them by default and remembers your preference when you change it. Windows [keyboard shortcuts](controls.md) are separate and enabled by default on fresh profiles. For read-only use, disable keyboard shortcuts as well as SDK controls.
 
 The [RSI telemetry guide](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/) describes the game settings. Regenerating the passphrase breaks existing connections. Reconnect with the new value if the game rejects the old one.
+
+## Reading connection status
+
+In Odyssey 0.6.4-beta.1, **Live** means fresh telemetry is arriving. **Armed** adds an enabled SDK command route and a list of actions from the game. A menu, a loading screen or a missing player can still prevent commands. Open the connection panel to check availability. A connected stream can carry useful data even when the game advertises no actions.
+
+The optional [Edge Direct (Beta)](edge-direct.md) connection is independent of game telemetry. **USB live** under **Settings → Enforce display → Touch input** reports the touchscreen connection. You can test that connection in Demo. Its test contacts only draw dots in the preview. Windows keyboard shortcuts require Star Citizen in front during live gameplay.
 
 ## What a live frame can supply
 
@@ -48,7 +54,7 @@ The pilot uses the [actor vitals](https://developers.robertsspaceindustries.com/
 
 ## Data handling and failure behavior
 
-The Rust adapter uses the unmodified [CIG Rust SDK sc-5.0.5](https://github.com/cig-oss/starcitizen-sdk/releases/tag/sc-5.0.5) with the 5.0.4 schema. It only connects to the IPv4 loopback address. The game's gRPC endpoint uses an unencrypted local connection. The adapter excludes the passphrase from display packets. There is no frame recording. On Windows the optional **Save on this PC** choice uses [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) under the current Windows user with a port-bound secret. No passphrase is written to JSON or browser storage. Saving occurs when a syntactically valid key is submitted. If the game rejects it, replace or forget it. Other platforms use the key for the current connection only.
+The Rust adapter uses the unmodified [CIG Rust SDK sc-5.0.5](https://github.com/cig-oss/starcitizen-sdk/releases/tag/sc-5.0.5) with the 5.0.4 schema. It only connects to the IPv4 loopback address. The game's gRPC endpoint uses an unencrypted local connection. The adapter excludes the passphrase from display packets. The flight recorder keeps up to a minute of selected replay samples in memory. If you enable **Save locally** under LOG, Odyssey stores session summaries on this device. On Windows the optional **Save on this PC** choice uses [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) under the current Windows user with a port-bound secret. No passphrase is written to JSON or browser storage. Saving occurs when a syntactically valid key is submitted. If the game rejects it, replace or forget it. Other platforms use the key for the current connection only.
 
 ## Update timing
 
@@ -60,12 +66,12 @@ Only one display wake can be pending for a connection. If the UI falls behind, t
 
 After two seconds without an advancing sequence number, a one-shot timer clears readings and revokes the current control session. Duplicates cannot revive a frozen view. The next fresh frame supplies a new session and action list. Normal connection failures use the SDK's retry delay. A rejected passphrase requires a new connection.
 
-A fresh frame lights the connection icon. With an advertised action list you can enable SDK actions in the lobby and retain that choice on entering play. This indicates local consent. The API does not report the actual state of the game's Game Telemetry Actions setting. An active in-game frame is required for input. The game pause menu suspends commands. Leaving the game session invalidates outstanding requests and requires re-arming direct actions on return. Menus in the app isolate their own controls from the underlying MFDs.
+A fresh frame lights the connection icon. Odyssey applies your saved SDK action preference to each new session that advertises commands. Profiles without this preference default to on. You can change it from the connection panel. The API does not report the actual state of the game's Game Telemetry Actions setting. An active in-game frame is required for input. The game pause menu suspends commands. Leaving the game session invalidates outstanding requests. Reconnecting uses the current session’s action list. Menus in the app isolate their own controls from the underlying MFDs.
 
 Direct controls use only names supplied by the current session's `ListTriggerableActions`. A deliberate input sends one request with no repeat or automatic retry. A charged command can specify a hold of 1–10,000 ms only when the game reports that action as holdable. The RPC runs on the SDK thread. A waiting tap expires after 250 ms or a session change. The game can refuse actions for context, rate limits, or disabled controls. The response wakes the display even if the frame sequence has not advanced. A control response never overrides an instrument reading.
 
 ## Verification
 
-Run `cargo test --locked telemetry::` after building the web assets. The tests use CIG's loopback mock server and synthetic frames. They check authentication, optional fields, face ordering, burst coalescing, frozen and silent streams, recovery, tap and hold dispatch, rejection, and contract revisions. The mock cannot verify a particular installed game patch, cockpit, or physical display.
+Run `cargo test --locked telemetry::` after building the web assets. The tests use CIG's loopback mock server and synthetic frames. They check authentication, optional fields, face ordering, burst coalescing, frozen and silent streams, recovery, tap and hold dispatch, rejection, and contract revisions. The mock cannot verify a particular installed game patch, cockpit or physical display. See the [beta validation and hardware checks](validation-0.6.4-beta.1.md).
 
 This is an independent companion for Star Citizen. RSI and Cloud Imperium Games do not support or endorse it. The SDK's developer terms and notice accompany Odyssey in `LICENSE-CIG` and `NOTICE`.

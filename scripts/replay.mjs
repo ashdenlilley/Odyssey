@@ -35,6 +35,7 @@ try {
   };
   const action = (name) => tap('#log-panel [data-log="' + name + '"]');
   await notify('init', { windows: true });
+  await notify('edge', { enabled: true, ready: true, signal: true });
   await open();
   assert.equal(await page.locator('.log-mode').textContent(), 'Demo');
   const drag = async (ratio) => {

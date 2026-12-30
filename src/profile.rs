@@ -262,6 +262,12 @@ struct Data {
     settings: Option<Settings>,
     #[serde(default = "default_remember")]
     remember: bool,
+    #[serde(default = "default_sdk_actions", rename = "sdkActions")]
+    sdk_actions: bool,
+}
+
+fn default_sdk_actions() -> bool {
+    true
 }
 
 fn default_remember() -> bool {
@@ -274,6 +280,7 @@ impl Default for Data {
             port: DEFAULT_PORT,
             settings: None,
             remember: default_remember(),
+            sdk_actions: default_sdk_actions(),
         }
     }
 }
@@ -298,7 +305,11 @@ impl Profile {
         let writable = data.is_some();
         let mut profile = Self {
             dir: dir.to_owned(),
-            data: data.unwrap_or_default(),
+            // A damaged profile might contain an explicit SDK opt-out.
+            data: data.unwrap_or_else(|| Data {
+                sdk_actions: false,
+                ..Data::default()
+            }),
             writable,
             error: (!writable).then_some(BAD_FILE),
         };
@@ -319,6 +330,7 @@ impl Profile {
             "port": self.data.port,
             "rememberAvailable": cfg!(windows),
             "remember": self.remember(),
+            "sdkActions": self.sdk_actions(),
             "saved": self.secret_path().is_file(),
             "error": self.error,
         })
@@ -332,12 +344,28 @@ impl Profile {
         self.data.port
     }
 
+    pub fn sdk_actions(&self) -> bool {
+        self.data.sdk_actions
+    }
+
+    pub fn set_sdk_actions(&mut self, enabled: bool) {
+        let result = self.write(Data {
+            sdk_actions: enabled,
+            ..self.data.clone()
+        });
+        // Honour an opt-out on reconnect even when the file is read-only.
+        self.data.sdk_actions = enabled;
+        if result.is_err() || self.error == Some(SAVE_ERROR) {
+            self.error = result.err();
+        }
+    }
+
     fn write(&mut self, next: Data) -> Result<(), &'static str> {
         if !self.writable {
             return Err(BAD_FILE);
         }
         let path = self.dir.join("settings.json");
-        if next != self.data || !path.is_file() {
+        if next != self.data || self.error == Some(SAVE_ERROR) || !path.is_file() {
             let bytes = serde_json::to_vec_pretty(&next).map_err(|_| SAVE_ERROR)?;
             replace_file(&path, &bytes).map_err(|_| SAVE_ERROR)?;
             self.data = next;
@@ -761,12 +789,34 @@ mod tests {
     }
 
     #[test]
+    fn sdk_actions_default_on_and_remember_opt_out_across_upgrades_and_reconnects() {
+        let dir = folder("sdk-actions");
+        assert!(Profile::load(&dir).sdk_actions());
+        let path = dir.join("settings.json");
+        let legacy = json!({"port": 3042, "settings": settings(), "remember": false});
+        fs::write(&path, legacy.to_string()).unwrap();
+        let mut profile = Profile::load(&dir);
+        assert!(profile.sdk_actions());
+        profile.set_sdk_actions(false);
+        profile.connect(DEFAULT_PORT, "valid-key", false).unwrap();
+        profile.save(settings()).unwrap();
+        let mut reopened = Profile::load(&dir);
+        assert!(!reopened.sdk_actions());
+        assert_eq!(reopened.snapshot()["sdkActions"], false);
+        assert_eq!(reopened.snapshot()["settings"], settings());
+        reopened.set_sdk_actions(true);
+        assert!(Profile::load(&dir).sdk_actions());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn malformed_preferences_are_preserved_and_never_authorize_autoconnect() {
         let dir = folder("bad-settings");
         fs::write(dir.join("settings.json"), b"{broken").unwrap();
         fs::write(dir.join("telemetry.dpapi"), b"invalid").unwrap();
         let mut user = Profile::load(&dir);
         assert!(user.startup(false).is_none());
+        assert!(!user.sdk_actions());
         assert_eq!(user.snapshot()["error"], BAD_FILE);
         assert!(user.save(settings()).is_err());
         assert_eq!(fs::read(dir.join("settings.json")).unwrap(), b"{broken");

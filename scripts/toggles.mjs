@@ -71,7 +71,6 @@ try {
     bindings: { doors: 'F7', lock: 'F8', ports: 'F9' },
     defaults,
     enabled,
-    restore_focus: true,
     keys: enabled ? ids : [],
   });
   const controls = () =>

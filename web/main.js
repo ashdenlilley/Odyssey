@@ -17,6 +17,7 @@ import { touchBridge } from './touch.js';
 import { Pilot } from './pilot.js';
 import { station, preview, away, performancePanel, shortcuts } from './stations.js';
 import { displaySettings } from './displays.js';
+import { edgePanel, showEdge, previewContact, endTrialClock } from './edge.js';
 import {
   audioPreferences,
   restoreAudio,
@@ -84,6 +85,7 @@ const s = {
   api: [],
   keys: [],
   keyConfig: previewKeys(),
+  edge: { enabled: false },
   session: 0,
   available(id) {
     return this.keys.includes(id) || this.api.some((a) => a.name === (actions[id] || id));
@@ -155,7 +157,10 @@ function paint(id, html) {
   return true;
 }
 
-window.addEventListener('pagehide', () => s.recorder.checkpoint());
+window.addEventListener('pagehide', () => {
+  closeEdgePanel();
+  s.recorder.checkpoint();
+});
 document.addEventListener('pose-change', (e) => {
   if (!s.layoutId || s.station !== 'ship') return;
   s.layout.pose = e.detail;
@@ -513,9 +518,17 @@ function modalStatus() {
   showLink(s);
 }
 function isolateDialog(open) {
+  if (open && document.activeElement?.closest('#deck > section')) document.activeElement.blur();
   for (const region of document.querySelectorAll('#deck > section')) region.inert = open;
 }
+function closeEdgePanel() {
+  if ($('edge-settings')) {
+    endTrialClock();
+    send('edge_panel', { open: false });
+  }
+}
 function dismiss() {
+  closeEdgePanel();
   s.recorder.live();
   isolateDialog(false);
   $('modal').hidden = true;
@@ -539,6 +552,8 @@ function examples() {
     )}${s.station === 'ship' ? '<button data-orbit>Orbit</button><button data-boost>Boost</button><button data-missile>Missile test</button>' : ''}</div>`;
 }
 function open(view, initial) {
+  if (view === 'edge' && !s.windows) return;
+  closeEdgePanel();
   let html = '',
     caption;
   if (view !== 'log') s.recorder.live();
@@ -582,9 +597,12 @@ function open(view, initial) {
   } else if (view === 'keys') {
     caption = 'Key bindings';
     html = '<div id="key-editor"></div>';
+  } else if (view === 'edge') {
+    caption = 'Touch input';
+    html = edgePanel();
   } else if (view === 'displays') {
     caption = 'Enforce display';
-    html = `<div id="monitor-settings">${displaySettings(s.displays, s.windows, s.cursorStatus)}</div>`;
+    html = `<div id="monitor-settings">${displaySettings(s)}</div>`;
     if (s.windows) send('displays');
   } else if (view === 'settings') {
     caption = `Odyssey ${appInfo.version} · Settings`;
@@ -605,16 +623,22 @@ function open(view, initial) {
   const back =
     view === 'signals'
       ? 'link'
-      : ['keys', 'audio', 'displays', 'guidance', 'cockpit', 'warnings', 'log'].includes(view)
-        ? 'settings'
-        : null;
+      : view === 'edge'
+        ? 'displays'
+        : ['keys', 'audio', 'displays', 'guidance', 'cockpit', 'warnings', 'log'].includes(view)
+          ? 'settings'
+          : null;
   const nav = back
-    ? `<button data-open="${back}" aria-label="${back === 'link' ? 'Telemetry' : 'Settings'}">${icon('left')}</button>`
+    ? `<button data-open="${back}" aria-label="${back === 'link' ? 'Telemetry' : back === 'displays' ? 'Enforce display' : 'Settings'}">${icon('left')}</button>`
     : '';
   const brand = view === 'settings' ? `<img width="46" height="46" alt="" src="${esc(logo)}">` : '';
   $('modal').innerHTML =
     `<section class="dialog ${view}" role="dialog" aria-modal="true" aria-label="${caption}">
     <header>${nav}${brand}<span>${caption}</span><button data-close aria-label="Close">${icon('close')}</button></header>${html}</section>`;
+  if (view === 'edge') {
+    showEdge(s);
+    send('edge_panel', { open: true });
+  }
   if (view === 'audio') bindAudio($('modal'), s.assist);
   if (view === 'guidance') paint('guidance-panel', guidancePanel(s.assist, s.prefTab));
   if (view === 'keys')
@@ -701,39 +725,6 @@ function trigger(id, keyboard, hold_ms) {
 }
 // A charged radar ping is one SDK call on release. Never hold a Windows key.
 let ping;
-// Pair the native no-activate responses with non-focusing cockpit buttons.
-// Cancel just the browser's focus default, leaving taps and touch scrolling intact.
-document.addEventListener('mousedown', (e) => {
-  if (
-    s.windows &&
-    s.keyConfig.restore_focus &&
-    e.target.closest('.mfd button, .zone button, #survival, #core button, #gl, #away button, #pilot')
-  ) {
-    e.preventDefault();
-  }
-});
-// Unlike clipping the desktop, this leaves Windows touch and pen routing alone.
-let lastGuard = -Infinity;
-function guardMouse(e) {
-  if (
-    !e.isTrusted ||
-    e.pointerType !== 'mouse' ||
-    e.sourceCapabilities?.firesTouchEvents ||
-    !s.windows ||
-    !canSend() ||
-    !s.displays?.pinned ||
-    !s.displays.mouse ||
-    s.displays.bypassed ||
-    s.displays.parked ||
-    !['ship', 'gunner'].includes(s.station) ||
-    performance.now() - lastGuard < 30
-  )
-    return;
-  lastGuard = performance.now();
-  send('guard_mouse');
-}
-for (const type of ['pointerenter', 'pointermove'])
-  document.addEventListener(type, guardMouse, { capture: true, passive: true });
 document.addEventListener('pointerdown', (e) => {
   const region = e.target.closest('.mfd .body');
   if (
@@ -802,10 +793,12 @@ document.addEventListener('click', (e) => {
     container = b.closest('.mfd'),
     side = s.sides[container?.id === 'left' ? 0 : 1];
   if (b.closest('#key-editor,.alert-row')) return;
-  if ('cursor' in d) return send('display_cursor', { enabled: s.displays.cursor === false });
-  if ('hideArrow' in d) return send('display_hide_arrow', { enabled: s.displays.hideArrow !== true });
-  if ('releaseCursor' in d) return send('release_cursor');
-  if ('guard' in d) return send('display_mouse', { enabled: !s.displays.mouse });
+  if (d.edge) {
+    if (d.edge === 'windows' && (s.edge.enabled || s.edge.testing)) send('set_edge', { enabled: false });
+    if (d.edge === 'keep') send('set_edge', { enabled: true });
+    if (d.edge === 'test' || d.edge === 'retry') send('test_edge');
+    return;
+  }
   if ('pin' in d) return send('pin_display', { id: d.pin });
   if ('rescan' in d) return send('displays');
   if (d.open) return open(d.open);
@@ -1039,21 +1032,36 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 window.odyssey = (event, data) => {
-  if (event === 'native_touch') return touch.contact(data);
-  if (event === 'touch_protection') {
-    if (!data) touch.cancel();
-    s.protected = !!data;
-    update();
+  if (event === 'native_touch') {
+    // A USB frame can precede the first signal update in the same native batch.
+    if (s.edge.enabled && s.edge.ready && !s.edge.testing) touch.contact(data);
     return;
   }
-  if (event === 'cursor_status') {
-    s.cursorStatus = data;
-    if ($('cursor-status')) $('cursor-status').textContent = data;
+  if (event === 'edge_preview') {
+    previewContact(data);
+    if (s.edge.testing && data.type !== 'move') showEdge(s);
+    return;
+  }
+  if (event === 'edge') {
+    if (
+      s.edge.enabled !== data.enabled ||
+      s.edge.testing !== data.testing ||
+      (s.edge.bus && s.edge.bus !== data.bus) ||
+      !data.ready ||
+      !data.signal
+    ) {
+      touch.cancel();
+      $('edge-preview')?.replaceChildren();
+    }
+    s.edge = data;
+    showEdge(s);
+    if ($('monitor-settings')) paint('monitor-settings', displaySettings(s));
     return;
   }
   if (event === 'displays') {
     s.displays = data;
-    if ($('monitor-settings')) paint('monitor-settings', displaySettings(data, s.windows, s.cursorStatus));
+    if ($('monitor-settings')) paint('monitor-settings', displaySettings(s));
+    showEdge(s);
     return;
   }
   if (event === 'profile') {
@@ -1079,8 +1087,7 @@ window.odyssey = (event, data) => {
       });
     if (data.profile?.error) notice(data.profile.error);
     if (native) armAudio();
-    if (s.focusAvailable === false) notice('Touch focus protection unavailable');
-    else if (s.configError) notice('Check key bindings in Settings');
+    if (s.configError) notice('Check key bindings in Settings');
   }
   if (event === 'keys') {
     s.keyConfig = data;

@@ -2,13 +2,11 @@
 
 mod controls;
 #[cfg(any(windows, test))]
-mod cursor;
-#[cfg(any(windows, test))]
 mod display;
+#[cfg(any(windows, test))]
+mod edge;
 mod profile;
 mod telemetry;
-#[cfg(any(windows, test))]
-mod touch;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -64,7 +62,19 @@ fn migrate_controls(exe: &Path, profile: &Path) -> std::io::Result<()> {
     }
 }
 
-fn model_directory(exe: &Path) -> PathBuf {
+// Automatic discovery uses an independent, user-owned Windows library.
+// An empty library must never hide an older portable collection.
+fn library_or_legacy(library: PathBuf, legacy: impl IntoIterator<Item = PathBuf>) -> PathBuf {
+    if !discover(&library).is_empty() {
+        return library;
+    }
+    legacy
+        .into_iter()
+        .find(|p| !discover(p).is_empty())
+        .unwrap_or(library)
+}
+
+fn model_directory(exe: &Path, profile: &Path) -> PathBuf {
     let home = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(PathBuf::from)
         .unwrap_or_default();
@@ -76,6 +86,18 @@ fn model_directory(exe: &Path) -> PathBuf {
     }
     if let Some(path) = env::var_os("ODYSSEY_MODELS") {
         return path.into();
+    }
+    if cfg!(windows) {
+        let library = profile.join("SCmodels");
+        fs::create_dir_all(&library).ok();
+        return library_or_legacy(
+            library,
+            [
+                exe.join("SCmodels"),
+                home.join("Developer/SCmodels"),
+                PathBuf::from("SCmodels"),
+            ],
+        );
     }
     [
         exe.join("SCmodels"),
@@ -205,24 +227,18 @@ enum Command {
         id: String,
     },
     #[cfg(windows)]
-    DisplayMouse {
-        enabled: bool,
+    EdgePanel {
+        open: bool,
     },
     #[cfg(windows)]
-    DisplayCursor {
+    TestEdge,
+    #[cfg(windows)]
+    SetEdge {
         enabled: bool,
     },
-    #[cfg(windows)]
-    DisplayHideArrow {
-        enabled: bool,
-    },
-    #[cfg(windows)]
-    ReleaseCursor,
     #[cfg(windows)]
     #[serde(skip)]
-    NativeTouch(touch::Input),
-    #[cfg(windows)]
-    GuardMouse,
+    EdgeWake,
     Fullscreen,
     Exit,
 }
@@ -232,10 +248,6 @@ fn emit(view: &WebView, event: &str, data: Value) {
 }
 
 fn main() -> std::process::ExitCode {
-    #[cfg(windows)]
-    if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--cursor-guard")) {
-        return cursor::guard_main();
-    }
     if let Err(error) = launch() {
         eprintln!("Odyssey could not start: {error}");
         // Release builds on Windows have no attached console.
@@ -280,8 +292,6 @@ fn nonactivating_display(
 
 fn launch() -> Result<(), Box<dyn std::error::Error>> {
     let exe = env::current_exe()?.parent().unwrap().to_owned();
-    let dir = model_directory(&exe);
-    let models = Arc::new(discover(&dir));
     let data_dir = if cfg!(windows) {
         windows_data_dir(
             env::var_os("LOCALAPPDATA").map(PathBuf::from),
@@ -303,6 +313,8 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
         fs::create_dir_all(&path)?;
         path
     };
+    let dir = model_directory(&exe, &data_dir);
+    let models = Arc::new(discover(&dir));
     let mut user = profile::Profile::load(&data_dir);
     let profile = data_dir.join("controls.json");
     let migration = if cfg!(windows) {
@@ -367,13 +379,6 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
     }
     let window = builder.build(&event_loop)?;
     #[cfg(windows)]
-    let focus_available = {
-        use tao::platform::windows::WindowExtWindows;
-        controls.attach_window(window.hwnd())
-    };
-    #[cfg(not(windows))]
-    let focus_available = true;
-    #[cfg(windows)]
     displays.attach(&window, ui.clone());
     #[cfg(windows)]
     let mut context = wry::WebContext::new(Some(data_dir.join("WebView2")));
@@ -416,17 +421,35 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
         })?;
 
     #[cfg(windows)]
-    let mut touch = {
-        use tao::platform::windows::WindowExtWindows;
-        touch::Layer::create(window.hwnd(), ui.clone())
-    };
+    let mut direct = edge::Input::default();
     #[cfg(windows)]
-    let focus_available = focus_available && touch.is_some();
+    let edge_wake = ui.clone();
+    #[cfg(windows)]
+    let refresh_input = {
+        let wake = ui.clone();
+        move |direct: &mut edge::Input,
+              displays: &display::Displays,
+              window: &tao::window::Window,
+              panel: Option<bool>,
+              web: &WebView| {
+            let wake = wake.clone();
+            direct.sync(
+                displays.selected_id(),
+                displays.edge_bus(),
+                displays.touch_ready(window),
+                panel,
+                move || {
+                    let _ = wake.send_event(Command::EdgeWake);
+                },
+                &mut |event, data| emit(web, event, data),
+            );
+        }
+    };
     let mut link: Option<telemetry::Link> = None;
     let mut skip_startup = env::args_os().any(|arg| arg == "--demo");
-    let start_link = move |secret, port| {
+    let start_link = move |secret, port, sdk_actions| {
         let wake = ui.clone();
-        telemetry::start(secret, port, move || {
+        telemetry::start(secret, port, sdk_actions, move || {
             let _ = wake.send_event(Command::FrameReady);
         })
     };
@@ -442,18 +465,16 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                 ..
             } => {
                 displays.moved(&window);
-                if let Some(layer) = &mut touch {
-                    layer.refresh();
-                }
+                direct.interrupt(&mut |event, data| emit(&web, event, data));
+                refresh_input(&mut direct, &displays, &window, None, &web);
             }
             #[cfg(windows)]
             Event::WindowEvent {
                 event: WindowEvent::Focused(_),
                 ..
             } => {
-                if let Some(layer) = &mut touch {
-                    layer.refresh();
-                }
+                direct.interrupt(&mut |event, data| emit(&web, event, data));
+                refresh_input(&mut direct, &displays, &window, None, &web);
             }
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
@@ -472,20 +493,23 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                         json!({
                             "keyConfig": controls.settings(), "configError": config_error,
                             "folder": dir.to_string_lossy(), "windows": cfg!(windows),
-                            "focusAvailable": focus_available,
                             "autoConnect": saved.is_some(),
                             "profile": user.snapshot(),
                         }),
                     );
-                    link = saved.map(|secret| start_link(secret, user.port()));
+                    link = saved.map(|secret| start_link(secret, user.port(), user.sdk_actions()));
                     #[cfg(windows)]
-                    emit(&web, "displays", displays.state());
+                    {
+                        emit(&web, "displays", displays.state());
+                        refresh_input(&mut direct, &displays, &window, Some(false), &web);
+                    }
                 }
                 Command::Displays => {
                     #[cfg(windows)]
                     {
                         displays.refresh(&window);
                         emit(&web, "displays", displays.state());
+                        refresh_input(&mut direct, &displays, &window, None, &web);
                     }
                     #[cfg(not(windows))]
                     emit(
@@ -493,7 +517,7 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                         "displays",
                         json!({
                             "supported": false, "items": [], "pinned": "",
-                            "parked": false, "bypassed": false, "mouse": true,
+                            "parked": false, "bypassed": false,
                         }),
                     );
                 }
@@ -505,50 +529,35 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                         emit(&web, "notice", json!(err));
                     }
                     emit(&web, "displays", displays.state());
+                    refresh_input(&mut direct, &displays, &window, None, &web);
                 }
                 #[cfg(windows)]
-                Command::DisplayMouse { enabled } => {
-                    if let Err(err) = displays.set_pointer(Some(enabled), None, None) {
-                        emit(&web, "notice", json!(err));
-                    }
-                    emit(&web, "displays", displays.state());
+                Command::EdgePanel { open } => {
+                    refresh_input(&mut direct, &displays, &window, Some(open), &web);
                 }
                 #[cfg(windows)]
-                Command::DisplayCursor { enabled } => {
-                    if let Err(err) = displays.set_pointer(None, Some(enabled), None) {
-                        emit(&web, "notice", json!(err));
-                    }
-                    emit(&web, "displays", displays.state());
+                Command::TestEdge => {
+                    refresh_input(&mut direct, &displays, &window, None, &web);
+                    let proxy = edge_wake.clone();
+                    direct.test(
+                        move || {
+                            let _ = proxy.send_event(Command::EdgeWake);
+                        },
+                        &mut |event, data| emit(&web, event, data),
+                    );
                 }
                 #[cfg(windows)]
-                Command::DisplayHideArrow { enabled } => {
-                    if let Err(err) = displays.set_pointer(None, None, Some(enabled)) {
-                        emit(&web, "notice", json!(err));
-                    }
-                    emit(&web, "displays", displays.state());
+                Command::SetEdge { enabled } => {
+                    refresh_input(&mut direct, &displays, &window, None, &web);
+                    direct.select(enabled, |bus| displays.set_edge(bus), &mut |event, data| {
+                        emit(&web, event, data)
+                    });
                 }
                 #[cfg(windows)]
-                Command::ReleaseCursor => {
-                    if displays.hide_arrow()
-                        && let Some(layer) = &mut touch
-                    {
-                        layer.release_cursor(&web);
-                    }
-                }
-                #[cfg(windows)]
-                Command::NativeTouch(input) => {
-                    if let Some(layer) = &mut touch {
-                        layer.input(&web, input, || {
-                            link.as_ref().is_some_and(telemetry::Link::flight_active)
-                                && displays.guard_mouse(&window)
-                        });
-                    }
-                }
-                #[cfg(windows)]
-                Command::GuardMouse => {
-                    if link.as_ref().is_some_and(telemetry::Link::flight_active) {
-                        displays.guard_mouse(&window);
-                    }
+                Command::EdgeWake => {
+                    direct.drain(displays.target(&window), &mut |event, data| {
+                        emit(&web, event, data)
+                    });
                 }
                 Command::Connect {
                     passphrase,
@@ -557,7 +566,7 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                 } => {
                     link = None;
                     match user.connect(port, &passphrase, remember) {
-                        Ok(secret) => link = Some(start_link(secret, port)),
+                        Ok(secret) => link = Some(start_link(secret, port, user.sdk_actions())),
                         Err(message) => emit(
                             &web,
                             "packet",
@@ -593,8 +602,14 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                 },
                 Command::Demo => link = None,
                 Command::Enable { enabled, session } => {
-                    let armed = link.as_ref().is_some_and(|l| l.enable(session, enabled));
-                    emit(&web, "enabled", json!(armed));
+                    if link
+                        .as_ref()
+                        .is_some_and(|l| l.set_enabled(session, enabled))
+                    {
+                        user.set_sdk_actions(enabled);
+                        emit(&web, "enabled", json!(enabled));
+                        emit(&web, "profile", user.snapshot());
+                    }
                 }
                 Command::Trigger {
                     name,
@@ -604,12 +619,6 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                 } => {
                     let result = match &link {
                         Some(l) if l.active_session() == Some(session) => {
-                            #[cfg(windows)]
-                            if cursor::menu_command(&name)
-                                && let Some(layer) = &mut touch
-                            {
-                                layer.menu_opening();
-                            }
                             if keyboard {
                                 controls.trigger(&name)
                             } else if let Some(ms) = hold_ms {
@@ -656,25 +665,9 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
             _ => {}
         }
         #[cfg(windows)]
-        if !matches!(*flow, ControlFlow::Exit) {
-            if displays.wait(&window, flow) {
-                emit(&web, "displays", displays.state());
-                if let Some(layer) = &mut touch {
-                    layer.refresh();
-                }
-            }
-            if let Some(layer) = &mut touch {
-                layer.wait(
-                    &web,
-                    controls.keep_game_focused(),
-                    cursor::Mode::select(
-                        displays.cursor_recovery(),
-                        displays.hide_arrow(),
-                        link.as_ref().and_then(telemetry::Link::active_session),
-                    ),
-                    flow,
-                );
-            }
+        if !matches!(*flow, ControlFlow::Exit) && displays.wait(&window, flow) {
+            refresh_input(&mut direct, &displays, &window, None, &web);
+            emit(&web, "displays", displays.state());
         }
     })
 }
@@ -747,6 +740,30 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
+    fn edge_input_requires_explicit_selection_and_a_native_wake() {
+        assert!(matches!(
+            serde_json::from_str::<Command>(r#"{"cmd":"edge_panel","open":false}"#),
+            Ok(Command::EdgePanel { open: false })
+        ));
+        assert!(matches!(
+            serde_json::from_str::<Command>(r#"{"cmd":"set_edge","enabled":true}"#),
+            Ok(Command::SetEdge { enabled: true })
+        ));
+        for invalid in [
+            "edge_wake",
+            "set_edge",
+            "edge_panel",
+            "display_pointer",
+            "set_updd",
+            "release_cursor",
+            "guard_mouse",
+        ] {
+            assert!(serde_json::from_value::<Command>(json!({"cmd":invalid})).is_err());
+        }
+    }
+
+    #[test]
     fn enable_and_trigger_require_a_session() {
         assert!(serde_json::from_str::<Command>(r#"{"cmd":"enable","enabled":true}"#).is_err());
         assert!(
@@ -754,6 +771,28 @@ mod tests {
                 .is_err()
         );
     }
+    #[test]
+    fn library_survives_installs_without_shadowing_legacy_when_empty() {
+        let root = env::temp_dir().join(format!("odyssey-library-{}", std::process::id()));
+        let lib = root.join("Odyssey/SCmodels");
+        let old = root.join("Programs/0.6.3/SCmodels");
+        fs::create_dir_all(&lib).unwrap();
+        fs::create_dir_all(&old).unwrap();
+        let select = || library_or_legacy(lib.clone(), [old.clone()]);
+        assert_eq!(select(), lib);
+        fs::write(old.join("aegis_idris-p.glb"), b"old").unwrap();
+        fs::write(lib.join("README.txt"), b"").unwrap();
+        assert_eq!(select(), old);
+        fs::write(lib.join("aegis_idris-p.GLB"), b"new").unwrap();
+        assert_eq!(select(), lib);
+        fs::remove_dir_all(root.join("Programs")).unwrap();
+        assert_eq!(
+            fs::read(&discover(&select())["aegis_idris-p"]).unwrap(),
+            b"new"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn serve_only_registered_models() {
         let models = Models::new();

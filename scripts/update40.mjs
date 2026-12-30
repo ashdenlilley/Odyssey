@@ -56,6 +56,7 @@ try {
   const profile = {
     rememberAvailable: true,
     remember: true,
+    sdkActions: true,
     saved: true,
     port: 3042,
     settings: {
@@ -70,7 +71,6 @@ try {
     bindings: defaults,
     defaults,
     enabled: true,
-    restore_focus: true,
   };
   await emit('init', { windows: true, keyConfig, profile, autoConnect: true });
   assert.equal(await theme(), 'mono');
@@ -90,18 +90,31 @@ try {
     });
   await packet(
     { game: { state: 'FRONT_END' } },
-    { session: 7, enabled: false, canSend: false, sdkStatus: 'Waiting for a game session' },
+    { session: 7, canSend: false, sdkStatus: 'Waiting for a game session' },
   );
-  assert.equal(await text('#link'), 'LIVE');
+  assert.equal(await text('#link'), 'ARMED');
   await tap('#link');
   assert.match(await text('#status'), /connected/i);
   assert.ok(await page.locator('#enable').isEnabled());
+  assert.match(await text('#enable'), /disable sdk actions/i);
+  assert.match(await text('#sdk-status'), /remembers this choice/i);
+  assert.equal(await last('enable'), undefined);
+  assert.equal(await last('trigger'), undefined);
   assert.equal(await page.inputValue('[name=passphrase]'), '');
   assert.equal(await page.inputValue('[name=port]'), '3042');
   assert.match(await text('#sdk-status'), /waiting/i);
   await fits();
   await tap('#enable');
+  assert.deepEqual(await last('enable'), { cmd: 'enable', enabled: false, session: 7 });
+  await emit('enabled', false);
+  await emit('profile', { ...profile, sdkActions: false });
+  assert.equal(await text('#link'), 'LIVE');
+  assert.match(await text('#enable'), /enable sdk actions/i);
+  assert.doesNotMatch(await text('#sdk-status'), /enable game telemetry actions/i);
+  await tap('#enable');
   assert.deepEqual(await last('enable'), { cmd: 'enable', enabled: true, session: 7 });
+  await emit('enabled', true);
+  await emit('profile', profile);
   const frame = sample(),
     v = frame.vehicle.state;
   delete frame.pips;
@@ -117,6 +130,7 @@ try {
   assert.equal(await text('#link'), 'LIVE');
   await tap('#link');
   assert.ok(await page.locator('#enable').isDisabled());
+  assert.match(await text('#enable'), /auto/i);
   assert.match(await text('#sdk-status'), /no sdk actions/i);
   await page.screenshot({ path: 'screenshots/connection-040.png' });
   await tap('#connection button');

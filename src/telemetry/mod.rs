@@ -30,6 +30,7 @@ pub struct Link {
     commands: mpsc::Sender<Tap>,
     pending: Arc<AtomicBool>,
     delivered: Cell<Option<(u64, u64)>>,
+    sdk_actions: Cell<bool>,
     armed: Arc<AtomicU64>,
 }
 
@@ -64,7 +65,6 @@ impl Publisher {
     fn reset(&self, mut next: View) {
         self.update(|view| {
             next.session = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
-            next.scope = next.session;
             *view = next;
         });
     }
@@ -118,12 +118,10 @@ impl Play {
 
 struct View {
     // A fresh session invalidates queued WebView input at every game boundary.
-    // An explicit SDK opt-in in the lobby remains valid for the game it enters.
     session: u64,
     // Seat changes and pause transitions invalidate pending input without
-    // ending the current recording or revoking the player's SDK opt-in.
+    // ending the current recording or changing the player's SDK preference.
     controls_since: u64,
-    scope: u64,
     status: &'static str,
     message: &'static str,
     frame: Value,
@@ -139,7 +137,6 @@ impl View {
         Self {
             session: 0,
             controls_since: 0,
-            scope: 0,
             status,
             message,
             frame: Value::Null,
@@ -218,7 +215,7 @@ impl View {
     }
 
     fn enabled(&self, armed: &AtomicU64) -> bool {
-        self.scope != 0 && self.scope == armed.load(Ordering::Relaxed) && self.can_arm()
+        self.session != 0 && self.session == armed.load(Ordering::Relaxed) && self.can_arm()
     }
 
     fn sdk_status(&self) -> &'static str {
@@ -266,6 +263,14 @@ impl Link {
         };
         let live = (view.status == "connected").then_some(current.context());
         let previous = self.delivered.replace(live);
+        // The preference survives reconnects. Authority is issued only when
+        // the UI receives the new session and its SDK action list.
+        let send_actions = live.is_none() || previous.map(|p| p.0) != Some(current.session);
+        if send_actions {
+            let arm = self.sdk_actions.get() && view.can_arm();
+            self.armed
+                .store(if arm { view.session } else { 0 }, Ordering::Relaxed);
+        }
         let mut packet = json!({
             "session": current.session,
             "status": view.status,
@@ -285,23 +290,25 @@ impl Link {
             packet["frame"]["life_event"] = json!({"sequence": sequence, "type": kind});
         }
         packet["result"] = view.result.clone();
-        if live.is_none() || previous.map(|p| p.0) != Some(current.session) {
+        if send_actions {
             packet["actions"] = view.actions.clone();
         }
         Some(packet)
     }
 
-    pub fn enable(&self, session: u64, enabled: bool) -> bool {
+    /// Only accept preference edits from a delivered, eligible session.
+    pub fn set_enabled(&self, session: u64, enabled: bool) -> bool {
         let view = self.view.borrow();
-        if view.session == session && self.delivered.get().map(|p| p.0) == Some(session) {
-            let scope = if enabled && view.can_arm() {
-                view.scope
-            } else {
-                0
-            };
-            self.armed.store(scope, Ordering::Relaxed);
+        if view.session != session
+            || self.delivered.get() != Some(view.context())
+            || !view.can_arm()
+        {
+            return false;
         }
-        view.enabled(&self.armed)
+        self.sdk_actions.set(enabled);
+        self.armed
+            .store(if enabled { session } else { 0 }, Ordering::Relaxed);
+        true
     }
 
     pub fn active_session(&self) -> Option<u64> {
@@ -309,7 +316,7 @@ impl Link {
         (self.delivered.get() == Some(view.context()) && view.active()).then_some(view.session)
     }
 
-    #[cfg(any(windows, test))]
+    #[cfg(test)]
     pub fn flight_active(&self) -> bool {
         let view = self.view.borrow();
         self.delivered.get() == Some(view.context()) && view.active() && view.play == Play::Vehicle
@@ -346,7 +353,12 @@ impl Link {
 
 /// Start one session on the local gaming PC. Dropping the Link closes the
 /// watch receiver, which cancels the SDK task and any outstanding RPC.
-pub fn start(passphrase: Passphrase, port: u16, wake: impl Fn() + Send + 'static) -> Link {
+pub fn start(
+    passphrase: Passphrase,
+    port: u16,
+    sdk_actions: bool,
+    wake: impl Fn() + Send + 'static,
+) -> Link {
     let (state, view) = watch::channel(View::new("connecting", CONNECTING));
     let (commands, requests) = mpsc::channel(1);
     let pending = Arc::new(AtomicBool::new(false));
@@ -357,6 +369,7 @@ pub fn start(passphrase: Passphrase, port: u16, wake: impl Fn() + Send + 'static
         commands,
         pending: pending.clone(),
         delivered: Cell::new(None),
+        sdk_actions: Cell::new(sdk_actions),
     };
     let output = Publisher {
         armed,
@@ -447,9 +460,6 @@ async fn read_frames(output: &Publisher, mut game: sdk::Receivers) {
                     // every intermediate frame. Pause only suspends input.
                     if live && (view.play == Play::Inactive) != (play == Play::Inactive) {
                         view.session = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
-                        if play == Play::Inactive {
-                            view.scope = view.session;
-                        }
                     }
                     if let Some(actions) = actions { view.actions = actions; }
                     view.observe_controls(&rendered, play, header.sequence);

@@ -30,7 +30,6 @@ try {
     bindings: { ...defaults, master_mode: enabled ? 'RAlt+M' : '' },
     defaults,
     enabled,
-    restore_focus: true,
     keys: enabled ? ['master_mode'] : [],
   });
   const check = async (mode) => {

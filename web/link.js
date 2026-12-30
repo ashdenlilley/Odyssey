@@ -1,11 +1,7 @@
-import { esc, icon, connectionIcon } from './graphics.js';
+import { esc, icon } from './graphics.js';
 const $ = (id) => document.getElementById(id);
 export function linkBadge(s) {
-  return (
-    connectionIcon(s.protected) +
-    ' ' +
-    (s.demo ? 'Demo' : !s.connected ? 'Link' : s.enabled ? 'Armed' : 'Live')
-  );
+  return icon('link', 22) + ' ' + (s.demo ? 'Demo' : !s.connected ? 'Link' : s.enabled ? 'Armed' : 'Live');
 }
 export function linkDialog(s, native, examples) {
   const vault = s.profile?.rememberAvailable;
@@ -39,25 +35,36 @@ export function showLink(s) {
     : connected
       ? 'Connected · Live telemetry'
       : s.message || s.status;
-  text($('status'), label + (s.protected ? ' · Touch guard active' : ''));
+  text($('status'), label);
   $('status').classList.toggle('online', connected);
   if (!$('enable')) return;
   const canArm = connected && (s.canArm ?? !!s.api.length);
-  $('enable').disabled = !s.enabled && !canArm;
-  text($('enable'), s.enabled ? 'Disable SDK actions' : 'Enable SDK actions');
+  const automatic = s.profile?.sdkActions !== false;
+  $('enable').disabled = !canArm;
+  text(
+    $('enable'),
+    canArm
+      ? s.enabled
+        ? 'Disable SDK actions'
+        : 'Enable SDK actions'
+      : automatic
+        ? 'SDK actions · Auto'
+        : 'SDK actions · Off',
+  );
   const sdk = connected ? s.sdkStatus || '' : 'SDK actions require a live connection';
+  const error = s.profile?.error || '';
   text(
     $('sdk-status'),
     [
       sdk,
-      !s.enabled && !sdk.includes('Game Telemetry Actions')
+      canArm && !error ? 'Odyssey remembers this choice on this PC.' : '',
+      !canArm && !sdk.includes('Game Telemetry Actions')
         ? 'Enable Game Telemetry Actions in Star Citizen for direct commands.'
         : '',
     ]
       .filter(Boolean)
       .join(' · '),
   );
-  const error = s.profile?.error || '';
   text($('profile-error'), error);
   $('profile-error').hidden = !error;
   if (!$('vault-state')) return;

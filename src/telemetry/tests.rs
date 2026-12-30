@@ -40,10 +40,19 @@ fn pilot_frame() -> TelemetryStreamResponse {
 }
 
 fn connect(game: &MockServer, passphrase: &str) -> (Link, mpsc::UnboundedReceiver<()>) {
+    connect_with_actions(game, passphrase, true)
+}
+
+fn connect_with_actions(
+    game: &MockServer,
+    passphrase: &str,
+    sdk_actions: bool,
+) -> (Link, mpsc::UnboundedReceiver<()>) {
     let (tx, rx) = mpsc::unbounded_channel();
     let link = start(
         Passphrase::parse(passphrase).unwrap().unwrap(),
         game.addr().port(),
+        sdk_actions,
         move || {
             let _ = tx.send(());
         },
@@ -94,12 +103,9 @@ async fn sdk_loopback_preserves_readings_and_only_sends_requested_actions() {
     assert!(instruments["altitude"].is_null());
     assert_eq!(packet["canArm"], true);
     assert_eq!(packet["canSend"], true);
-    assert_eq!(packet["enabled"], false);
-    assert!(link.trigger("v_lights").is_err());
+    assert_eq!(packet["enabled"], true);
     let session = packet["session"].as_u64().unwrap();
-    assert!(!link.enable(session + 1, true));
-    assert!(link.enable(session, true));
-    assert!(link.enable(session + 1, false));
+    assert!(!link.set_enabled(session + 1, false));
     assert!(link.trigger("unknown").is_err());
     assert!(game.counters().trigger_calls.is_empty());
     link.trigger("v_lights").unwrap();
@@ -164,7 +170,7 @@ async fn connected_menus_and_unavailable_players_cannot_authorize_input() {
         assert_eq!(packet["actions"][0]["name"], "v_lights");
         assert_eq!(packet["canArm"], true);
         assert_eq!(packet["canSend"], false);
-        assert!(link.enable(packet["session"].as_u64().unwrap(), true));
+        assert_eq!(packet["enabled"], true);
         assert!(link.active_session().is_none());
         assert!(!link.flight_active());
         assert!(link.trigger("v_lights").is_err());
@@ -192,7 +198,7 @@ async fn loading_between_games_revokes_old_controls_even_when_the_ui_misses_it()
     let (link, mut wakes) = connect(&game, "mock-pilot");
     let first = wait_for(&link, &mut wakes, |p| p["status"] == "connected").await;
     assert_eq!(first["frame"]["game"]["state"], "IN_GAME");
-    assert!(link.enable(first["session"].as_u64().unwrap(), true));
+    assert_eq!(first["enabled"], true);
     assert!(link.flight_active());
     let mut state = link.view.clone();
     tokio::time::timeout(
@@ -206,8 +212,8 @@ async fn loading_between_games_revokes_old_controls_even_when_the_ui_misses_it()
     assert!(link.trigger("v_lights").is_err());
     let last = wait_for(&link, &mut wakes, |_| true).await;
     assert_ne!(first["session"], last["session"]);
-    assert_eq!(last["enabled"], false);
-    assert!(link.trigger("v_lights").is_err());
+    assert_eq!(last["enabled"], true);
+    assert!(!link.set_enabled(first["session"].as_u64().unwrap(), false));
     assert_eq!(last["session"].as_u64(), link.active_session());
     assert_eq!(last["actions"][0]["name"], "v_lights");
     assert!(link.flight_active());
@@ -230,7 +236,7 @@ async fn a_seat_change_blocks_cockpit_input_until_the_new_view_has_been_delivere
     let (link, mut wakes) = connect(&game, "mock-pilot");
     let first = wait_for(&link, &mut wakes, |p| p["status"] == "connected").await;
     let session = first["session"].as_u64().unwrap();
-    assert!(link.enable(session, true));
+    assert_eq!(first["enabled"], true);
     let mut state = link.view.clone();
     tokio::time::timeout(
         Duration::from_secs(2),
@@ -389,6 +395,7 @@ async fn a_stall_and_recovery_coalesced_into_one_wake_still_revoke_the_old_sessi
     let (link, mut wakes) = connect(&game, "mock-pilot");
     let first = wait_for(&link, &mut wakes, |p| p["status"] == "connected").await;
     assert!(link.active_session().is_some());
+    assert!(link.set_enabled(first["session"].as_u64().unwrap(), false));
     let mut state = link.view.clone();
     tokio::time::timeout(
         Duration::from_secs(5),
@@ -403,6 +410,9 @@ async fn a_stall_and_recovery_coalesced_into_one_wake_still_revoke_the_old_sessi
     assert!(game.counters().trigger_calls.is_empty());
     let latest = wait_for(&link, &mut wakes, |_| true).await;
     assert_eq!(latest["status"], "connected");
+    assert_eq!(latest["canArm"], true);
+    assert_eq!(latest["enabled"], false);
+    assert!(link.trigger("v_lights").is_err());
     assert_eq!(latest["session"].as_u64(), link.active_session());
     assert_eq!(latest["actions"][0]["name"], "v_lights");
     assert!(link.active_session().is_some());
@@ -433,7 +443,7 @@ async fn held_input_requires_bounded_duration_and_an_advertised_holdable_action(
     let (link, mut wakes) = connect(&game, "mock-pilot");
     let first = wait_for(&link, &mut wakes, |p| p["status"] == "connected").await;
     assert_eq!(first["actions"][0]["holdable"], true);
-    assert!(link.enable(first["session"].as_u64().unwrap(), true));
+    assert_eq!(first["enabled"], true);
     assert!(link.trigger_held("v_lights", 500).is_err());
     assert!(link.trigger_held("unknown", 500).is_err());
     assert!(link.trigger_held("v_invoke_ping", 0).is_err());
@@ -454,21 +464,30 @@ async fn held_input_requires_bounded_duration_and_an_advertised_holdable_action(
 async fn replacing_the_link_cannot_reuse_an_old_command_session() {
     let game = MockServer::builder()
         .frames([pilot_frame()])
+        .actions([("v_lights", "lights")])
         .passphrase("mock-pilot")
         .hang()
         .start()
         .await;
     let (first, mut wakes) = connect(&game, "mock-pilot");
     let original = wait_for(&first, &mut wakes, |p| p["status"] == "connected").await;
+    let previous = original["session"].as_u64().unwrap();
+    assert!(first.set_enabled(previous, false));
+    assert!(first.trigger("v_lights").is_err());
     drop(first);
-    let (second, mut wakes) = connect(&game, "mock-pilot");
+    let (second, mut wakes) = connect_with_actions(&game, "mock-pilot", false);
     let current = wait_for(&second, &mut wakes, |p| p["status"] == "connected").await;
     assert_eq!(current["session"].as_u64(), second.active_session());
     assert_ne!(original["session"], current["session"]);
+    assert_eq!(current["canArm"], true);
+    assert_eq!(current["enabled"], false);
+    assert!(!second.set_enabled(previous, true));
+    assert!(second.trigger("v_lights").is_err());
+    assert!(game.counters().trigger_calls.is_empty());
 }
 
 #[test]
-fn mouse_guard_follows_turret_roles_in_actor_only_frames() {
+fn vehicle_context_follows_turret_roles_in_actor_only_frames() {
     let mut f = pilot_frame();
     f.vehicle = None;
     for (role, mode, guard) in [
@@ -563,12 +582,13 @@ async fn arming_in_lobby_carries_into_the_next_game_without_accepting_lobby_inpu
         .hang()
         .start()
         .await;
-    let (link, mut wakes) = connect(&game, "mock-pilot");
+    let (link, mut wakes) = connect_with_actions(&game, "mock-pilot", false);
     let first = wait_for(&link, &mut wakes, |p| p["status"] == "connected").await;
     let lobby_session = first["session"].as_u64().unwrap();
     assert_eq!(first["canArm"], true);
     assert_eq!(first["canSend"], false);
-    assert!(link.enable(lobby_session, true));
+    assert_eq!(first["enabled"], false);
+    assert!(link.set_enabled(lobby_session, true));
     assert!(link.trigger("v_lights").is_err());
     let next = wait_for(&link, &mut wakes, |p| p["frame"]["header"]["sequence"] == 2).await;
     let game_session = next["session"].as_u64().unwrap();
@@ -576,12 +596,12 @@ async fn arming_in_lobby_carries_into_the_next_game_without_accepting_lobby_inpu
     assert_eq!(next["enabled"], true);
     assert_eq!(next["canSend"], true);
     assert_eq!(link.active_session(), Some(game_session));
-    assert!(link.enable(lobby_session, false));
+    assert!(!link.set_enabled(lobby_session, false));
     assert!(game.counters().trigger_calls.is_empty());
     link.trigger("v_lights").unwrap();
     let result = wait_for(&link, &mut wakes, |p| p["result"]["id"] == 1).await;
     assert_eq!(result["result"]["ok"], true);
-    assert!(!link.enable(game_session, false));
+    assert!(link.set_enabled(game_session, false));
     assert!(link.trigger("v_lights").is_err());
     assert_eq!(game.counters().trigger_calls, ["v_lights"]);
 }
@@ -605,7 +625,8 @@ async fn no_advertised_actions_means_no_sdk_arming_but_keyboard_remains_availabl
             .unwrap()
             .contains("Game Telemetry Actions")
     );
-    assert!(!link.enable(packet["session"].as_u64().unwrap(), true));
+    assert_eq!(packet["enabled"], false);
+    assert!(!link.set_enabled(packet["session"].as_u64().unwrap(), true));
     assert!(link.trigger("v_lights").is_err());
     assert!(game.counters().trigger_calls.is_empty());
 }
@@ -627,6 +648,7 @@ fn pending_actor_events_survive_ui_coalescing_once_within_the_same_seat() {
         pending,
         armed,
         delivered: Cell::new(None),
+        sdk_actions: Cell::new(true),
         commands: mpsc::channel(1).0,
     };
     let publish = |sequence: u64, play, events: &[GameEventType]| {

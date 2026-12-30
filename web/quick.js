@@ -40,7 +40,7 @@ export function previewKeys() {
     saved = JSON.parse(localStorage.getItem('odyssey.preview.keys'));
   } catch {}
   const bindings = Object.fromEntries(ids.map((id) => [id, saved?.bindings?.[id] ?? defaults[id]]));
-  return { enabled: true, restore_focus: true, keys: [], ...saved, defaults, bindings };
+  return { enabled: true, keys: [], ...saved, defaults, bindings };
 }
 function hint(s, id) {
   const chord = s.keyConfig.bindings[id];
@@ -149,12 +149,10 @@ export function keyEditor(parent, s, commit, initial = 'countermeasures') {
   let current = initial;
   const draft = {
     enabled: s.keyConfig.enabled,
-    restore_focus: s.keyConfig.restore_focus,
     bindings: { ...s.keyConfig.bindings },
   };
   parent.innerHTML = `<div class="key-tools">
       <button data-option="enabled">Keyboard shortcuts <span></span></button>
-      <button data-option="restore_focus">Keep game focused <span></span></button>
       <button data-defaults>Restore defaults</button>
       <button class="selected" data-save>Save changes</button>
     </div>
@@ -162,7 +160,7 @@ export function keyEditor(parent, s, commit, initial = 'countermeasures') {
       <div class="scroll key-list">${keyList(current, draft)}</div>
       <div class="editor"></div>
     </div>
-    <p id="key-status">${esc(s.configError || (s.focusAvailable === false ? 'Touch focus protection unavailable. Restart Odyssey before flying.' : '') || 'Match keys to your in-game profile. Use Alt+Tab to focus Odyssey before recording a shortcut.')}</p>`;
+    <p id="key-status">${esc(s.configError || 'Match keys to your in-game profile. Use Alt+Tab to focus Odyssey before recording a shortcut.')}</p>`;
   const editor = parent.querySelector('.editor'),
     list = parent.querySelector('.key-list'),
     status = parent.querySelector('#key-status');
@@ -172,9 +170,7 @@ export function keyEditor(parent, s, commit, initial = 'countermeasures') {
     `<option value="${esc(value)}" ${selected ? 'selected' : ''}>${esc(text)}</option>`;
   function refresh() {
     for (const button of parent.querySelectorAll('[data-option]')) {
-      const unavailable = button.dataset.option === 'restore_focus' && s.focusAvailable === false;
-      const on = !unavailable && draft[button.dataset.option];
-      button.disabled = unavailable;
+      const on = draft[button.dataset.option];
       button.setAttribute('aria-pressed', String(on));
       button.querySelector('span').textContent = on ? 'On' : 'Off';
     }
