@@ -1,4 +1,4 @@
-import { serverBadge, readinessLabel, readyCount, performanceGraphs } from './systems.js';
+import { serverBadge, readinessLabel, readyCount, performanceGraphs, weaponInfo } from './systems.js';
 import { universeClock, intensity } from './instruments.js';
 import { linkBadge } from './link.js';
 import { esc, icon } from './graphics.js';
@@ -164,7 +164,13 @@ function loadout(f) {
     head('Turret weapons', 'weapons', ready) +
     (w?.preset_name ? `<div class="preset">${esc(w.preset_name)}</div>` : '') +
     (list.length
-      ? `<div class="scroll mounts">${list.map((x, i) => `<div><span>${String(i + 1).padStart(2, '0')}</span><strong>${esc(x.name)}${x.contained_in_preset ? '<small>In preset</small>' : ''}</strong>${readinessLabel(x)}</div>`).join('')}</div>`
+      ? `<div class="scroll mounts">${list
+          .map((gun, i) => {
+            const { name, size } = weaponInfo(gun.name);
+            const details = [size, gun.contained_in_preset && 'In preset'].filter(Boolean).join(' · ');
+            return `<div><span>${String(i + 1).padStart(2, '0')}</span><strong>${esc(name)}${details ? `<small>${details}</small>` : ''}</strong>${readinessLabel(gun)}</div>`;
+          })
+          .join('')}</div>`
       : '<p class="vacant">No weapon telemetry</p>') +
     `<div class="field-grid">${(w?.countermeasures || []).map((c) => value(esc(c.type), numeric(c.amount), '', c.type === 'NOISE' ? 'noise' : 'decoy')).join('')}</div>`
   );

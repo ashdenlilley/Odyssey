@@ -32,6 +32,12 @@ The optional [Edge Direct (Beta)](edge-direct.md) connection is independent of g
 
 The [5.0.0 API reference](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/) and the SDK's [message definitions](https://github.com/cig-oss/starcitizen-sdk/blob/sc-5.0.5/crates/sc-telemetry-proto/proto/sc/game/telemetry/v1/types.proto) define availability and units. The interface may change between releases.
 
+## Weapon names
+
+The SDK provides one name per weapon. A live name can contain a class and a long numeric identifier unique to that gun. Odyssey looks up the class locally, ignoring case and the trailing identifier. For example, `HRST_LaserScatterGun_S2` displays as [Dominance-2 Scattergun](https://api.star-citizen.wiki/items/dominance-2-scattergun) with size S2. Unrecognised classes use readable spacing and retain their model and variant codes. The original telemetry stays unchanged. No name lookups leave the device.
+
+The bundled name and size table covers 178 gun classes and 19 mining laser classes from the [Star Citizen Wiki API](https://api.star-citizen.wiki/developers), build 5.0.0-LIVE.13486822. Game data belongs to Cloud Imperium Games. To refresh it, save all pages from `/api/items?filter[type]=WeaponGun` and `/api/items?filter[type]=WeaponMining` for one LIVE build. Run `node scripts/weapon-names.mjs <page files...>` with the original JSON responses, then `npm run build` and `node scripts/systems.mjs`.
+
 ## Warnings, controls and sensors
 
 The [MISL annunciator](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/sc-game-telemetry-v1/messages/vehicleannunciator/) drives an on-screen warning while minor or major alerts are active. The sound plays once per onset subject to cooldown. The feed gives no incoming missile range, direction or time to impact. Quantum travel ETA relates only to the drive. [Countermeasure counts](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/sc-game-telemetry-v1/messages/countermeasures/) are summed by type. A decrease with the same number of reporting units in consecutive received inventories triggers the corresponding effect. A gap, rearm, change of seat or new vehicle establishes a fresh baseline.

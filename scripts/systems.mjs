@@ -2,7 +2,31 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { serve } from './preview.mjs';
 import { preview } from '../web/stations.js';
-import { observeSystems, performanceGraphs, readiness, serverHealth, weaponMarkers } from '../web/systems.js';
+import {
+  observeSystems,
+  performanceGraphs,
+  readiness,
+  serverHealth,
+  weaponInfo,
+  weaponMarkers,
+} from '../web/systems.js';
+
+const scatterguns = [4224, 4179, 4196, 4218].map((id) => ({
+  name: 'HRST_LASERSCATTERGUN_S2_106947283' + id,
+  is_powered: true,
+  ready_to_fire: true,
+  contained_in_preset: true,
+}));
+assert.equal(weaponInfo('HRST_LaserScatterGun_S2').name, 'Dominance-2 Scattergun');
+assert.equal(
+  weaponInfo('klwe_laserrepeater_s3_mr01_1234567890123').name,
+  'CF-337 Panther "Hazard-Zone" Repeater',
+);
+assert.equal(weaponInfo('Unknown_PlasmaCannon_S4_Mk_2_123456789').name, 'Unknown Plasma Cannon S4 Mk 2');
+assert.equal(weaponInfo('Mining_Laser_THCN_Helix_S2_123456789').name, 'Helix II Mining Laser');
+assert.equal(weaponInfo('  CF-337 Panther  ').name, 'CF-337 Panther');
+assert.equal(weaponInfo().name, 'Weapon');
+assert.notEqual(weaponInfo('BEHR_MassDriver_S12').key, weaponInfo('BEHR_LaserCannon_S7_Idris_M').key);
 
 assert.equal(readiness({}), null);
 assert.equal(readiness({ is_powered: true }), null);
@@ -110,6 +134,21 @@ try {
       .locator('.perf-chart,.weapon-row')
       .evaluateAll((nodes) => nodes.every((el) => el.clientWidth + 1 >= el.scrollWidth)),
   );
+  frame.weapons.weapons = scatterguns;
+  await packet(frame);
+  assert.deepEqual(
+    await page.locator('.gun-name strong').allTextContents(),
+    Array(4).fill('Dominance-2 Scattergun'),
+  );
+  assert.match(await page.locator('.gun-name small').first().textContent(), /S2 · Powered · In preset/);
+  assert.ok(await page.locator('.weapons').evaluate((el) => el.scrollHeight <= el.clientHeight + 1));
+  assert.equal(await page.locator('.weapon-mark').count(), 1);
+  assert.equal(await page.locator('.weapon-mark span').textContent(), 'DOM-2');
+  assert.equal(await page.locator('.weapon-mark b').textContent(), '4/4');
+  frame.weapons.weapons = [{ ...scatterguns[0], is_powered: false }, ...scatterguns.slice(1)];
+  await packet(frame);
+  assert.equal(await page.locator('.weapon-mark b').textContent(), '3/4');
+  assert.equal(await page.locator('.weapon-row .gun-state').first().getAttribute('data-state'), 'off');
   await tap('#server-badge button');
   assert.equal(await page.locator('#station-info .perf-chart').count(), 4);
   frame.game.debug.network.packet_loss_percent = 4;
@@ -124,9 +163,15 @@ try {
   await packet(preview('pilot'));
   await tap('#away [data-open=performance]');
   assert.equal(await page.locator('#station-info .perf-chart').count(), 4);
-  await packet(preview('gunner'));
+  const gunner = preview('gunner');
+  gunner.weapons.weapons = scatterguns;
+  await packet(gunner);
   assert.equal(await page.locator('#modal').isVisible(), false);
   assert.ok(await page.locator('.mounts .gun-state').count());
+  assert.deepEqual(
+    await page.locator('.mounts strong').allTextContents(),
+    Array(4).fill('Dominance-2 ScattergunS2 · In preset'),
+  );
   delete frame.vehicle.state.class_name;
   frame.vehicle.state.name = 'No matching ship';
   frame.weapons = demo.weapons;

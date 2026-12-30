@@ -1,4 +1,4 @@
-import { readinessLabel, readyCount, performanceGraphs } from './systems.js';
+import { readinessLabel, readyCount, performanceGraphs, weaponInfo } from './systems.js';
 import { pipAction } from './allocations.js';
 import { power, powerState, withDemoPower } from './power.js';
 export { withDemoPower };
@@ -213,12 +213,14 @@ function weaponConfig(s) {
     summary +
     `<div class="scroll weapons">${list
       .map((gun, i) => {
+        const { name, size } = weaponInfo(gun.name);
         const groups =
           s.demo && gun.groups?.length
             ? `<div class="gun-groups">${gun.groups.map((on, j) => `<button class="${on ? 'checked selected' : ''}" data-group="${i},${j}" aria-label="Group ${j + 1}" aria-pressed="${on}">${j + 1}</button>`).join('')}</div>`
             : '';
         const member = gun.contained_in_preset;
         const details = [
+          size,
           gun.is_powered == null ? '' : gun.is_powered ? 'Powered' : 'Unpowered',
           groups || member == null ? '' : member ? 'In preset' : 'Outside preset',
           s.demo && Number.isFinite(gun.ammo) ? gun.ammo + ' rounds' : '',
@@ -227,7 +229,7 @@ function weaponConfig(s) {
           .join(' · ');
         return `<div class="weapon-row">
       <span class="gun-index">${String(i + 1).padStart(2, '0')}</span>
-      <div class="gun-name"><strong>${esc(gun.name || 'Weapon')}</strong>${details ? `<small>${details}</small>` : ''}</div>
+      <div class="gun-name"><strong>${esc(name)}</strong>${details ? `<small>${details}</small>` : ''}</div>
       ${readinessLabel(gun)}${groups}
       </div>`;
       })

@@ -1,7 +1,32 @@
 import { esc, icon } from './graphics.js';
+import weaponNames from './weapon-names.json' with { type: 'json' };
 
-// WeaponState has no hardpoint identifier. Names group the scan markers,
-// while the Config page preserves the ordering of individual SDK records.
+// WeaponState.name can be a display name or a class with a decimal entity ID.
+// Keep model numbers, sizes and variant suffixes intact, even for new classes.
+export function weaponInfo(value) {
+  const raw = value?.trim() || 'Weapon';
+  if (!raw.includes('_')) return { key: raw, name: raw };
+  const base = raw.replace(/_\d{6,}$/, '');
+  const key = base.toUpperCase();
+  const entry = weaponNames[key];
+  if (entry) return { key, name: entry[0], size: 'S' + entry[1] };
+  const name = base
+    .replaceAll('_', ' ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .trim();
+  return { key, name: name || 'Weapon' };
+}
+
+function markerName(name) {
+  // Keep the model number legible within the narrow hologram marker.
+  const model = name.match(/^([A-Za-z]{3})[A-Za-z]+(-\d+[A-Z]?)\b/);
+  if (model) return model[1].toUpperCase() + model[2];
+  return (
+    name.match(/^[A-Z]+-?\d+[A-Z]?\b/)?.[0] ||
+    name.replace(/\s+(laser|ballistic|distortion|repeater|cannon|gatling|shotgun|scattergun)\b.*/i, '')
+  );
+}
+
 const states = {
   ready: 'Ready',
   blocked: 'Not ready',
@@ -30,23 +55,21 @@ export function weaponMarkers(frame) {
   for (const gun of frame.weapons?.weapons || []) {
     const status = readiness(gun);
     if (!status) continue;
-    const key = gun.name?.trim() || 'Guns';
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(status);
+    // Group by class before abbreviating. Distinct variants can share a label.
+    const { key, name } = weaponInfo(gun.name);
+    if (!groups.has(key)) groups.set(key, { name, states: [] });
+    groups.get(key).states.push(status);
   }
-  const rows = [...groups];
+  const rows = [...groups.values()];
   if (rows.length > 4) {
     const rest = rows.splice(3);
-    rows.push(['Other', rest.flatMap(([, states]) => states)]);
+    rows.push({ name: 'Other', states: rest.flatMap((group) => group.states) });
   }
   return rows
-    .map(([name, states]) => {
+    .map(({ name, states }) => {
       const ready = states.filter((x) => x === 'ready').length;
       const state = ready === states.length ? 'ready' : states.every((s) => s === 'off') ? 'off' : 'blocked';
-      const label =
-        name.match(/^[A-Z]+-?\d+[A-Z]?\b/)?.[0] ||
-        name.replace(/\s+(laser|ballistic|distortion|repeater|cannon|gatling|shotgun)\b.*/i, '');
-      return `<span class="weapon-mark" data-state="${state}">${icon('weapons', 19)}<span>${esc(label)}</span><b>${ready}/${states.length}</b></span>`;
+      return `<span class="weapon-mark" data-state="${state}" title="${esc(name)}">${icon('weapons', 19)}<span>${esc(markerName(name))}</span><b>${ready}/${states.length}</b></span>`;
     })
     .join('');
 }
