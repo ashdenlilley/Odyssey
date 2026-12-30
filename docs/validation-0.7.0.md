@@ -10,6 +10,12 @@ This local build adds [Industry](industry.md) to the cockpit and on-foot toolbar
 - `cargo test --locked` passed all 67 default tests. Coverage includes offline restart, failed refresh, corrupt snapshots, provider validation, patch changes and IPC restrictions. The optional live test was run separately. Rust formatting, Clippy with warnings denied on both host and Windows x64, release builds and workflow lint passed.
 - `scripts/test-edge-rule.ps1` and `scripts/test-edge-setup.ps1` passed using simulated rules and service state. No USB device, firewall or driver configuration was changed by these tests.
 
+## Weapon-name fix after the 0.7.0 tag
+
+The [maintainer handoff](handoff.md) identifies the builds. At source revision `d0bc81f`, `npm ci` and `npm test` passed in a fresh Git archive with `ODYSSEY_MODELS` set to an empty directory. On the development host, all 67 default Rust tests passed again. The optional live UEX check and motion figures below are from the original 0.7.0 validation.
+
+The browser test in `scripts/systems.mjs` reproduced four distinct numeric instance IDs for the same size 2 scattergun. All four rows fit without scrolling. The single hologram marker changed from 4/4 to 3/4 when one gun lost power. The gunner station showed the same model names. A separate lookup check covered all 197 bundled classes. The Windows installer and ZIP passed extraction and checksum checks. Live cockpit and turret confirmation on Windows remains open.
+
 ## Synchronisation and responsiveness
 
 The optional `cargo test --locked industry::tests::live_uex -- --ignored --nocapture` run fetched all seven public datasets, checked Gold ads and reloaded each snapshot. The host processed a mock 20 Hz SDK feed with no skipped sequence numbers and zero game commands. Wake intervals averaged 50.02 ms before sync and 50.00 ms during sync. The respective 95th percentiles were 50.76 and 50.83 ms across 60 and 142 intervals. This check includes network handling, validation, persistence and script serialisation.

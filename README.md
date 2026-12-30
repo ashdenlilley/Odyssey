@@ -2,6 +2,8 @@
 
 Odyssey is a free cockpit companion for Star Citizen Alpha 5.0 on a Windows gaming PC with a 2560 × 720 Corsair Xeneon Edge. It is an independent fan project. RSI and Cloud Imperium Games do not support or endorse it.
 
+**Continuing development?** Start with the [maintainer handoff](docs/handoff.md). It identifies which build includes the weapon-name fix, how to run the tests and what still needs checking on Windows.
+
 ## New in 0.7.0 · INDUSTRY
 
 Tap **IND** beside **LAND** or on the pilot toolbar. **Exit** returns to the live displays. Try typing **QUA** on the touch keyboard, select Quantainium, then enter the quality and SCU. Carry that selection between **Market** and **Mining**, add separate lots to **Cargo**, or plan a haul from **Routes**. [Read the Industry guide](docs/industry.md) for the workflow and evidence rules.
@@ -155,7 +157,7 @@ The Rust host requests public market data over HTTPS from `api.uexcorp.uk`, incl
 
 The Rust host reads the local game service through CIG's [5.0 SDK](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/). The desktop app sends no telemetry to an external service. Replay samples stay in memory. **Save locally** in LOG stores a limited session history on this device, including place and objective names. Use LOG to clear it. Windows can save the game telemetry passphrase separately for this account. Disconnect by selecting **Use demo** or exiting. Loss of fresh telemetry removes readings and disables live controls. No telemetry event presses a key. The app sends a single action only on user input and does not retry rejected actions.
 
-Press Win+R and open `%LOCALAPPDATA%\Odyssey`, or use **User → Open profile.cmd** in the portable folder. The version-independent [user profile](docs/controls.md) stores port, SDK preference, MFD pages, per-variant pip estimates, theme, heading, guidance and alert options in `settings.json`, shortcuts in `controls.json` and the display pin and touch source in `display.json`. `telemetry.dpapi` is the optional Windows-protected secret for this user and port. Keep the profile in place across upgrades. When moving to another PC, copy only preferences and re-enter the passphrase. Choose the new display if needed. Keep personal models and credentials out of source control. For this private build, send support or privacy questions to the project maintainer through the original Odyssey workspace conversation. Never include a passphrase or a live telemetry dump in a public report.
+Press Win+R and open `%LOCALAPPDATA%\Odyssey`, or use **User → Open profile.cmd** in the portable folder. The version-independent [user profile](docs/controls.md) stores port, SDK preference, MFD pages, per-variant pip estimates, theme, heading, guidance and alert options in `settings.json`, shortcuts in `controls.json` and the display pin and touch source in `display.json`. `telemetry.dpapi` is the optional Windows-protected secret for this user and port. Keep the profile in place across upgrades. When moving to another PC, copy only preferences and re-enter the passphrase. Choose the new display if needed. Keep personal models and credentials out of source control. Never include a passphrase or a live telemetry dump in a public report.
 
 ## Build and verify
 
