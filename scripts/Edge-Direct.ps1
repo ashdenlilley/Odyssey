@@ -83,10 +83,12 @@ function Get-OdysseyUsbDevices {
 }
 
 function Assert-OdysseyDedicatedServer {
+    param([int] $ExpectedDevices = 0)
     # Include unplugged devices. Never remove other shares or change policy.
     foreach ($key in 'Devices', 'Policy') {
-        if ((Get-Item -LiteralPath "HKLM:\SOFTWARE\usbipd-win\$key").SubKeyCount -ne 0) {
-            throw "Existing usbipd $key entries. Use a dedicated installation with no shares or policies."
+        $expected = if ($key -eq 'Devices') { $ExpectedDevices } else { 0 }
+        if ((Get-Item -LiteralPath "HKLM:\SOFTWARE\usbipd-win\$key").SubKeyCount -ne $expected) {
+            throw "Unexpected usbipd $key entries. Inspect usbipd state. Leave existing shares and blocks alone."
         }
     }
 }
@@ -106,8 +108,13 @@ function Get-OdysseyUnsharedEdge {
 
 function Assert-OdysseyFirewallProfiles {
     $profiles = @(Get-NetFirewallProfile -PolicyStore ActiveStore)
-    if ($profiles.Count -ne 3 -or @($profiles | Where-Object { $_.Enabled -ne 'True' }).Count) {
+    if ($profiles.Count -ne 3 -or @($profiles | Where-Object { [string]$_.Enabled -notin 'True', '1' }).Count) {
         throw 'All Windows Firewall profiles must already be enabled.'
+    }
+    foreach ($profile in $profiles) {
+        if ([string]$profile.AllowLocalFirewallRules -in 'False', '0') {
+            throw "Windows policy blocks local firewall rules on $($profile.Name). Keep Windows touch selected."
+        }
     }
 }
 
@@ -123,19 +130,94 @@ function Assert-OdysseyFirewall {
     }
 }
 
-function Assert-OdysseyBlock {
-    Assert-OdysseyFirewall
-    $rule = Get-NetFirewallRule -PolicyStore ActiveStore -Name $ruleName
-    $app = $rule | Get-NetFirewallApplicationFilter
-    $port = $rule | Get-NetFirewallPortFilter
-    $address = $rule | Get-NetFirewallAddressFilter
-    if ($rule.Enabled -ne 'True' -or $rule.Action -ne 'Block' -or $rule.Direction -ne 'Inbound' -or
-        $rule.Profile -ne 'Any' -or $rule.PrimaryStatus -ne 'OK' -or $rule.EnforcementStatus -notcontains 'Full' -or
-        $app.Program -ne $usbipd -or $port.Protocol -ne 'TCP' -or ($port.LocalPort -join ',') -ne '3240' -or
-        ($address.LocalAddress -join ',') -ne 'Any' -or
-        (Compare-Object -ReferenceObject $remoteRanges -DifferenceObject @($address.RemoteAddress))) {
-        throw 'Windows Firewall did not confirm an active inbound USB/IP block. Do not share the device.'
+# Compare the exact network scope by endpoint, independent of IPv6 formatting
+# and range order. Never accept a subset, an alias or an additional exception.
+function ConvertTo-OdysseyRanges {
+    param([string[]] $Ranges)
+    $pairs = foreach ($pair in (($Ranges -join ',') -split ',')) {
+        $ends = @($pair -split '-')
+        if ($ends.Count -ne 2 -or $pair -match '[^a-f0-9:.\s-]') { return 'invalid' }
+        $addresses = foreach ($end in $ends) {
+            try { [Net.IPAddress]::Parse($end.Trim()).ToString() } catch { return 'invalid' }
+        }
+        $addresses -join '-'
     }
+    ($pairs | Sort-Object) -join ','
+}
+
+function Get-OdysseyBlockIssues {
+    param($Rule, $App, $Port, $Address)
+    if ([string]$Rule.Enabled -notin 'True', '1') { "Enabled=[$($Rule.Enabled)]" }
+    if ([string]$Rule.Action -notin 'Block', '4') { "Action=[$($Rule.Action)]" }
+    if ([string]$Rule.Direction -notin 'Inbound', '1') { "Direction=[$($Rule.Direction)]" }
+    $profiles = if ($Rule.PSObject.Properties['Profile']) { $Rule.Profile } else { $Rule.Profiles }
+    $names = (($profiles -join ',') -split ',\s*' | Sort-Object) -join ','
+    if ($names -notin 'Any', '0', '7', 'Domain,Private,Public') { "Profile=[$names]" }
+    if ([string]$Rule.PrimaryStatus -notin 'OK', '1') { "PrimaryStatus=[$($Rule.PrimaryStatus)]" }
+    # NetSecurity displays Enforced / ProfileInactive. The underlying CIM
+    # values are Full (1) / InactiveProfile (5). Require positive enforcement.
+    $states = @(($Rule.EnforcementStatus -join ',') -split ',\s*')
+    $applied = @($states | Where-Object { $_ -in 'Enforced', 'Full', '1' })
+    $inactive = @($states | Where-Object { $_ -in 'ProfileInactive', 'InactiveProfile', '5' })
+    if (!$applied.Count -or $applied.Count + $inactive.Count -ne $states.Count) {
+        "EnforcementStatus=[$($states -join ', ')] (need Enforced)"
+    }
+    $path = [string]$App.Program
+    if ($path -ine $usbipd -and $path -ine '%ProgramFiles%\usbipd-win\usbipd.exe') { "Program=[$path]" }
+    if ([string]$Port.Protocol -notin 'TCP', '6') { "Protocol=[$($Port.Protocol)]" }
+    if (($Port.LocalPort -join ',') -ne '3240') { "LocalPort=[$($Port.LocalPort)]" }
+    if (($Port.RemotePort -join ',') -ne 'Any') { "RemotePort=[$($Port.RemotePort)]" }
+    if (($Address.LocalAddress -join ',') -ne 'Any') { "LocalAddress=[$($Address.LocalAddress)]" }
+    if ((ConvertTo-OdysseyRanges $Address.RemoteAddress) -ne (ConvertTo-OdysseyRanges $remoteRanges)) {
+        "RemoteAddress=[$($Address.RemoteAddress -join ', ')]"
+    }
+}
+
+function Assert-OdysseyBlock {
+    param([string] $ExpectedDescription)
+    Assert-OdysseyFirewall
+    # The persistent store can be updated before all effective filters are
+    # visible. Retry reads only. Never retry a bind or change a firewall policy.
+    for ($attempt = 1; $attempt -le 5; $attempt++) {
+        try {
+            $rules = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name $ruleName)
+            if ($rules.Count -ne 1) { throw "ActiveStore rule count=[$($rules.Count)]" }
+            $rule = $rules[0]
+            if ($rule.DisplayName -ne $ruleLabel -or $rule.Description -ne $ExpectedDescription) {
+                throw 'ActiveStore rule identity or binding does not match the saved Edge.'
+            }
+            $apps = @($rule | Get-NetFirewallApplicationFilter)
+            $ports = @($rule | Get-NetFirewallPortFilter)
+            $addresses = @($rule | Get-NetFirewallAddressFilter)
+            if ($apps.Count -ne 1 -or $ports.Count -ne 1 -or $addresses.Count -ne 1) {
+                throw "Filter counts (expected one each) Program=$($apps.Count) Port=$($ports.Count) Address=$($addresses.Count)"
+            }
+            $issues = @(Get-OdysseyBlockIssues $rule $apps[0] $ports[0] $addresses[0])
+            if ($issues.Count) { throw ($issues -join ' / ') }
+            return
+        } catch {
+            if ($attempt -eq 5) { throw "Firewall check failed for $ruleName. $($_.Exception.Message)" }
+            Start-Sleep -Milliseconds 350
+        }
+    }
+}
+
+function Test-OdysseyLoopback {
+    $tcp = [Net.Sockets.TcpClient]::new()
+    try { $tcp.Connect('127.0.0.1', 3240) } finally { $tcp.Dispose() }
+}
+
+function Get-OdysseyBoundEdge {
+    param([string] $DeviceId, [string] $ExpectedBinding)
+    Assert-OdysseyDedicatedServer -ExpectedDevices 1
+    $bound = @(Get-OdysseyUsbDevices | Where-Object { $_.PersistedGuid })
+    if ($bound.Count -ne 1 -or $bound[0].InstanceId -ne $DeviceId -or $bound[0].BusId -ne $BusId -or
+        $bound[0].IsForced -or $bound[0].ClientIPAddress) {
+        throw 'Could not verify the selected share. Close Odyssey and inspect usbipd state before continuing.'
+    }
+    $id = ([guid]$bound[0].PersistedGuid).ToString('D')
+    if ($ExpectedBinding -and $id -ne $ExpectedBinding) { throw 'USB share ID changed. No existing binding will be replaced.' }
+    $id
 }
 
 function Install-OdysseyUsbServer {
@@ -228,19 +310,19 @@ if ($Configure) {
     } else {
         Write-Host 'No matching Edge controller (27c0:0859) is visible. You can still undo an earlier setup.'
     }
-    $choice = Read-Host 'S = Set up this Edge, U = Undo, Enter = Cancel'
+    $choice = Read-Host 'S = Set up or recheck this Edge, U = Undo, Enter = Cancel'
     if ($choice -notin 'S', 'U') { return }
     if ($choice -eq 'S') {
         $operation = '-Setup'
-        $available = @($edges | Where-Object { $_.BusId -and -not $_.PersistedGuid -and -not $_.IsForced })
+        $available = @($edges | Where-Object { $_.BusId -and -not $_.ClientIPAddress -and -not $_.IsForced })
         if (-not $available.Count) {
-            throw 'No unshared Edge available. Check the USB cable and previous setup.'
+            throw 'No available Edge. Close Odyssey and check the USB cable.'
         }
         $prompt = 'Enter the BUSID of the Edge'
         if ($available.Count -eq 1) { $prompt += " [Enter for $($available[0].BusId)]" }
         $selected = Read-Host $prompt
         if (-not $selected -and $available.Count -eq 1) { $selected = $available[0].BusId }
-        if ($selected -notin $available.BusId) { throw 'Choose a BUSID from the connected, unshared devices.' }
+        if ($selected -notin $available.BusId) { throw 'Choose a BUSID from the connected, available devices.' }
     } else {
         $operation = '-Undo'
         $selected = Read-Host 'Enter the original BUSID used for setup'
@@ -254,7 +336,10 @@ if ($Configure) {
     $child = Start-Process -FilePath $engine -ArgumentList $arguments -Verb RunAs -Wait -PassThru
     if ($child.ExitCode -ne 0) { throw 'Operation did not finish. See docs/edge-direct.md for recovery.' }
     if ($choice -eq 'S') {
-        Write-Host 'Ready. Pin the Edge in Odyssey and select Touch input > Test Edge Direct.'
+        Write-Host "USB setup verified for $selected. Direct touch starts in Odyssey."
+        Write-Host 'Pin the Edge in Settings > Enforce display. Open Settings > Touch input.'
+        Write-Host 'Test, touch and lift, then click Keep Edge Direct with your mouse.'
+        Write-Host 'Tap the grid again. Check for Edge Direct active and a rising contact count.'
     } else {
         Write-Host 'Odyssey sharing and its firewall block have been removed.'
     }
@@ -286,17 +371,31 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     throw 'Run setup or undo in 64-bit Windows PowerShell as administrator.'
 }
 $existing = @(Get-NetFirewallRule -PolicyStore PersistentStore -Name $ruleName -ErrorAction SilentlyContinue)
-if ($Setup) {
-    if ($existing.Count) { throw 'An Odyssey block already exists for this BUSID. Check the existing setup or undo it first.' }
-    $instance = (Get-OdysseyUnsharedEdge).InstanceId
-    Assert-OdysseyFirewall
-    $action = 'Block inbound network access to usbipd and share only this device locally'
-} else {
+$record = $null
+if ($existing.Count -or $Undo) {
     if ($existing.Count -ne 1 -or $existing[0].DisplayName -ne $ruleLabel) {
-        throw 'No matching Odyssey rule found. No changes made.'
+        throw 'No unique matching Odyssey rule found. No changes made.'
     }
     $record = Read-OdysseyRuleDescription -Text $existing[0].Description
     $instance = $record.DeviceId
+}
+if ($Setup) {
+    $verifyOnly = $record -and $record.Binding -ne 'pending'
+    if ($record -and !$existing[0].Description.StartsWith('Odyssey Edge Direct v2 / ')) {
+        throw 'Older setup detected. Use Undo for the original BUSID before setting up again.'
+    }
+    if ($verifyOnly) {
+        $share = Get-OdysseyBoundEdge $instance $record.Binding
+        $action = 'Verify the saved Edge share and its firewall block without rebinding'
+    } else {
+        $current = (Get-OdysseyUnsharedEdge).InstanceId
+        if ($record -and $current -ne $instance) { throw 'A different Edge owns this block. No changes made.' }
+        $instance = $current
+        $action = if ($record) { 'Recheck the retained firewall block before sharing this Edge locally' }
+                  else { 'Block inbound network access to usbipd and share only this device locally' }
+    }
+    Assert-OdysseyFirewall
+} else {
     $action = 'Remove the matching Odyssey share and its inbound block'
 }
 if (-not $PSCmdlet.ShouldProcess("$BusId  $instance", $action)) { return }
@@ -342,27 +441,34 @@ $block = @{
     LocalPort = 3240
     RemoteAddress = $remoteRanges
 }
-New-NetFirewallRule @block | Out-Null
+if (!$record) { New-NetFirewallRule @block | Out-Null }
+$stage = if ($verifyOnly) { 'Existing USB share' } else { 'Before USB sharing' }
 try {
-    Assert-OdysseyBlock
-    $tcp = [Net.Sockets.TcpClient]::new()
-    try { $tcp.Connect('127.0.0.1', 3240) } finally { $tcp.Dispose() }
-    if ((Get-OdysseyUnsharedEdge).InstanceId -ne $instance) {
-        throw 'The device changed during setup.'
+    if ($record) {
+        $saved = @(Get-NetFirewallRule -PolicyStore PersistentStore -Name $ruleName)
+        if ($saved.Count -ne 1 -or $saved[0].DisplayName -ne $ruleLabel -or
+            $saved[0].Description -ne $existing[0].Description) { throw 'The saved block changed during confirmation.' }
     }
-    & $usbipd bind --busid $BusId
-    if ($LASTEXITCODE -ne 0) { throw 'usbipd could not share this device.' }
-    $bound = @(Get-OdysseyUsbDevices | Where-Object { $_.PersistedGuid })
-    if ($bound.Count -ne 1 -or $bound[0].InstanceId -ne $instance -or $bound[0].BusId -ne $BusId -or
-        $bound[0].IsForced -or $bound[0].ClientIPAddress) {
-        throw 'Could not verify the selected share. Inspect usbipd state before continuing.'
+    $description = if ($record) { $existing[0].Description } else { $block.Description }
+    Assert-OdysseyBlock $description
+    Test-OdysseyLoopback
+    if (!$verifyOnly) {
+        if ((Get-OdysseyUnsharedEdge).InstanceId -ne $instance) { throw 'The device changed during setup.' }
+        $stage = 'USB sharing attempted'
+        & $usbipd bind --busid $BusId
+        if ($LASTEXITCODE -ne 0) { throw 'usbipd could not share this device.' }
+        $share = Get-OdysseyBoundEdge $instance
+        $description = Get-OdysseyRuleDescription -DeviceId $instance -Binding $share
+        Set-NetFirewallRule -PolicyStore PersistentStore -Name $ruleName -Description $description
+        $stage = 'After USB sharing'
+        Assert-OdysseyBlock $description
     }
-    $share = ([guid]$bound[0].PersistedGuid).ToString('D')
-    $description = Get-OdysseyRuleDescription -DeviceId $instance -Binding $share
-    Set-NetFirewallRule -PolicyStore PersistentStore -Name $ruleName -Description $description
-    Assert-OdysseyBlock
-    Write-Output 'Ready. Open Odyssey as your normal user and select Test Edge Direct.'
+    $null = Get-OdysseyBoundEdge $instance $share
+    Write-Output "USB setup verified for $BusId. Open Odyssey and check Settings > Touch input to confirm direct touch."
 } catch {
-    Write-Warning "Setup incomplete. The Odyssey block was retained. See docs/edge-direct.md and use -Undo -BusId $BusId."
+    Write-Warning "$stage. Setup incomplete. Leave the Odyssey block in place. Do not share manually."
+    if ($stage -ne 'Before USB sharing') {
+        Write-Warning "Close Odyssey. Use Undo for $BusId to stop sharing. See docs/edge-direct.md for interrupted setup."
+    }
     throw
 }

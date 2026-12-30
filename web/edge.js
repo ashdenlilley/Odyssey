@@ -13,7 +13,7 @@ export function edgePanel() {
       <div id="edge-setup" class="edge-guide">
         <h3>First use · Xeneon Edge 27C0:0859</h3>
         <p>In Odyssey Setup, tick <b>Download and install Edge Direct (Beta)</b> for usbipd-win.</p>
-        <p>Close Odyssey. Open <b>Set up Edge Direct (Beta)</b> from Start, choose <b>S</b> and confirm the Edge’s USB bus ID. Reopen Odyssey and pin the Edge.</p>
+        <p>Close Odyssey. Open <b>Set up Edge Direct (Beta)</b> from Start. Choose <b>S</b> to set up or recheck the USB bus ID. Reopen Odyssey and pin the Edge in <b>Enforce display</b>.</p>
         <p>PowerShell alternative in the app folder. For the portable ZIP, replace <b>-DownloadInstall</b> with <b>-Install</b>.</p>
         <code>.\\Edge-Direct.ps1 -DownloadInstall<br>.\\Edge-Direct.ps1 -Configure</code>
         <p id="edge-warning">${icon('warning', 22)} <b>30-second exclusive test.</b> Touch temporarily leaves Windows. Have a physical mouse ready before testing.</p>
@@ -21,6 +21,7 @@ export function edgePanel() {
       <div id="edge-session" class="edge-guide" hidden>
         <h3 id="edge-mode"></h3>
         <p id="edge-trial">Drag across the Edge and check the dots. Lift all fingers, then click <b>Keep Edge Direct</b> with a physical mouse. Closing this panel cancels the test.</p>
+        <p id="edge-confirm">Tap the grid to check direct touch. A dot follows your finger and the contact count increases. Only contacts received over USB count.</p>
         <p>Odyssey remembers this display and USB bus. Select <b>Windows</b> with the mouse to release the touchscreen.</p>
         <p>To bypass Edge Direct for one launch, start <b>odyssey.exe --windowed</b>.</p>
       </div>
@@ -61,11 +62,38 @@ function trialClock(testing) {
   timer = setInterval(tick, 1000);
 }
 
-export function showEdge({ edge, displays }) {
-  if (!$('edge-settings')) return;
-  const { enabled, testing, ready, signal, bus, error, touches = 0 } = edge;
+// Each connection starts unverified. The host resets the counter after the
+// trial and on disconnect, so saved preferences can never turn this green.
+export function edgeStatus({ edge, displays }) {
+  const { enabled, testing, ready, signal, error, touches } = edge;
   const pin = displays?.items?.find((item) => item.id === displays.pinned);
-  const valid = ready && pin && !displays.parked && !displays.bypassed;
+  const valid = !!(ready && pin && !displays.parked && !displays.bypassed);
+  const status = (label, tone) => ({ label, tone, valid, pin });
+  if (error) return status(enabled ? 'Edge Direct offline' : 'Test ended · Windows', 'alert');
+  if (!enabled && !testing) return status('Windows touch', 'off');
+  if (!valid) return status('Edge Direct paused', 'alert');
+  if (testing) return status('Edge Direct test', 'waiting');
+  if (!signal) return status('Connecting to USB', 'waiting');
+  if (!touches) return status('USB connected · Tap Edge', 'waiting');
+  return status('Edge Direct active', 'live');
+}
+
+export function showEdge(state) {
+  const { label, tone, valid, pin } = edgeStatus(state);
+  const setup = $('setup');
+  // The touch bridge checks button datasets between down and up. A class
+  // change keeps the first tap on Settings valid as the signal goes live.
+  setup.classList.toggle('edge-live', tone === 'live');
+  setup.classList.toggle('edge-waiting', tone === 'waiting');
+  setup.classList.toggle('edge-alert', tone === 'alert');
+  setup.setAttribute('aria-label', 'Display settings · ' + label);
+  const summary = $('edge-settings-status');
+  if (summary) {
+    summary.textContent = label;
+    summary.dataset.health = tone;
+  }
+  if (!$('edge-settings')) return;
+  const { enabled, testing, signal, bus, error, touches = 0 } = state.edge;
   const windows = !enabled && !testing;
   const live = !windows && valid && signal && !error;
   const touching = $('edge-preview').childElementCount > 0;
@@ -75,7 +103,7 @@ export function showEdge({ edge, displays }) {
   release.setAttribute('aria-pressed', windows);
 
   const button = $('edge-direct');
-  const action = testing ? 'keep' : windows ? 'test' : live ? 'active' : 'retry';
+  const action = testing ? 'keep' : windows ? 'test' : error ? 'retry' : 'active';
   button.dataset.edge = action;
   button.textContent = {
     test: 'Test Edge Direct',
@@ -83,22 +111,28 @@ export function showEdge({ edge, displays }) {
     active: 'Edge Direct',
     retry: 'Retry Edge Direct',
   }[action];
-  button.disabled = !valid || (testing && !canKeep);
+  button.disabled = !valid || (testing && !canKeep) || action === 'active';
   button.classList.toggle('selected', action === 'active');
   button.setAttribute('aria-pressed', action === 'active');
   button.setAttribute('aria-describedby', windows ? 'edge-warning edge-status' : 'edge-status');
   $('edge-setup').hidden = !windows;
   $('edge-session').hidden = windows;
   $('edge-trial').hidden = !testing;
-  $('edge-mode').textContent = testing ? 'Exclusive USB test' : 'Direct touch selected';
+  $('edge-confirm').hidden = testing || !live;
+  $('edge-mode').textContent = testing ? 'Exclusive USB test' : label;
+  $('edge-mode').dataset.health = tone;
   $('edge-bus').textContent = bus ? 'USB bus ' + bus : 'Local USB';
   trialClock(testing);
 
-  $('edge-signal').classList.toggle('safe', !!live);
+  $('edge-signal').dataset.health = tone;
   $('edge-signal').textContent = live
-    ? 'USB live'
+    ? testing
+      ? 'Test preview'
+      : touches
+        ? 'Touch confirmed'
+        : 'Awaiting touch'
     : windows
-      ? 'Touch preview'
+      ? 'Direct touch off'
       : error || !valid
         ? 'USB paused'
         : 'Connecting USB';
@@ -108,14 +142,17 @@ export function showEdge({ edge, displays }) {
     : 'Pin the active Edge in Enforce display';
   $('edge-status').classList.toggle('caution', !!error);
   let hint;
-  if (!valid) hint = 'Edge Direct requires a pinned display. Use the back arrow to select the Edge.';
+  if (!valid) hint = 'Pin the Edge in Settings → Enforce display to test direct touch.';
   else if (windows) hint = 'Windows handles touch. Select Test Edge Direct to try the USB connection.';
   else if (testing && touching) hint = 'Lift all fingers to finish the test.';
   else if (testing)
     hint = canKeep
       ? 'Contact received. Use the mouse to keep this connection.'
       : 'Preview only. Test a touch when the USB connection is live.';
-  else if (live) hint = 'Edge Direct controls Odyssey. Touches on the Edge also appear here.';
+  else if (live && touches)
+    hint = 'Odyssey is receiving direct USB touch. The green dot on Settings confirms this session.';
+  else if (live) hint = 'USB connected. Tap this grid to confirm live input after the test.';
+  else if (!error) hint = 'Waiting for the USB controller to connect.';
   else hint = 'Check the USB cable and bus ID. Select Windows to return to normal input.';
   $('edge-status').textContent = error || hint;
 }

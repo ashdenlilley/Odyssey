@@ -22,7 +22,7 @@ VIAddVersionKey "LegalCopyright" "Odyssey contributors"
 !define MUI_UNICON "assets/odyssey.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TEXT "Install Odyssey for this Windows account. Close any running copy before continuing.$\r$\n$\r$\nEdge Direct is an optional beta for the Xeneon Edge. The USB driver requires internet access and administrator approval. Keep a mouse available for setup."
-!define MUI_FINISHPAGE_TEXT "Your ship library and settings live separately from the app.$\r$\n$\r$\nFor direct touch, close Odyssey and open Set up Edge Direct (Beta) from the Start menu. Confirm the USB device before testing it in Settings."
+!define MUI_FINISHPAGE_TEXT "Your ship library and settings live separately from the app.$\r$\n$\r$\nFor direct touch, close Odyssey and open Set up Edge Direct (Beta) from Start. Then pin the display in Odyssey. In Settings > Touch input, test and keep the connection. Tap the grid again to see Edge Direct active."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\odyssey.exe"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !define MUI_FINISHPAGE_RUN_TEXT "Launch Odyssey"

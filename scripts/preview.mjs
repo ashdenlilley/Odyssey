@@ -20,6 +20,7 @@ export function serve(port = 0) {
     ['/landing.css', ['text/css', 'web/landing.css']],
     ['/instruments.css', ['text/css', 'web/instruments.css']],
     ['/showcase.css', ['text/css', 'web/showcase.css']],
+    ['/industry.css', ['text/css', 'web/industry.css']],
     ['/style.css', ['text/css', 'web/style.css']],
   ]);
   const server = createServer((req, res) => {

@@ -2,12 +2,16 @@
 
 Tap either MFD title and select **QCK**. Both displays share one set of bindings. On foot, in EVA or at a turret, tap **QCK** on the top bar for the available station shortcuts. The [5.0 binding table](bindings.md) lists the default keys and the corresponding telemetry actions.
 
-Odyssey 0.6.5 starts with **Windows** handling ordinary touch. For direct input from a pinned Xeneon Edge, see [Edge Direct (Beta)](#edge-direct-beta). Touch source selection is independent of the two ways Odyssey sends game commands.
+Odyssey 0.7.0 starts with **Windows** handling ordinary touch. For direct input from a pinned Xeneon Edge, see [Edge Direct (Beta)](#edge-direct-beta). Touch source selection is independent of the two ways Odyssey sends game commands.
 
 - **Keyboard shortcuts** start on for new Windows profiles. Star Citizen must be the foreground app. The macOS build can edit and preview the profile.
 - **SDK actions** start on in Odyssey when the game advertises commands. Enable **Game Telemetry Actions** in Star Citizen. Odyssey remembers your choice in the connection panel.
 
 Both routes require live gameplay. Demo sends no inputs. Close chat and menus before testing a shortcut.
+
+## Industry
+
+Tap **IND** beside **LAND** or on the station toolbar. The [Industry keyboard and number pad](industry.md) use local buttons and work with Edge Direct while the game has focus. **Exit** restores the station. Alerts remain live. No shortcut assignment or SDK action is required.
 
 ## Change a shortcut
 
@@ -48,7 +52,7 @@ SDK actions start enabled in Odyssey. The SDK route for Master mode is available
 
 ## Cockpit preferences
 
-In **Settings → Cockpit**, tap **Night mode** to toggle dimming. The adjacent percentage cycles through 40%, 55%, 70% and 85%. The central alert and missile warnings retain full brightness.
+In **Settings → Cockpit preferences**, tap **Night mode** to toggle dimming. The adjacent percentage cycles through 40%, 55%, 70% and 85%. The central alert and missile warnings retain full brightness.
 
 **Operator layouts** defaults to **Suggest**. When the game changes operator mode, a brief header button offers a display pair. **Auto** temporarily applies the pair to unpinned displays. **Off** leaves the choice to you. Pin a side to protect it from automatic operator changes. LAND and the optional quantum view temporarily use the full width. Operator layouts never send game input.
 
@@ -166,9 +170,9 @@ For one launch without a pin or direct touch, close Odyssey and open **Start →
 **Windows** is the default source. Touching the app can bring it to the foreground. **Edge Direct** gives Odyssey exclusive use of the Edge’s USB touchscreen. Keep a physical mouse and keyboard connected. During a test or active direct connection, other apps cannot use touch from that controller.
 
 1. Close Odyssey and follow the [USB service and device setup guide](edge-direct.md). If you installed the optional service during Windows Setup, start with **Start → Odyssey → Set up Edge Direct (Beta)**. Select **S**, identify the Edge and confirm its bus ID separately. Record that ID for removal.
-2. Launch Odyssey normally. Pin the Edge, then open **Settings → Enforce display → Touch input**. Click **Test Edge Direct**. Check the preview dots follow one and two fingers. The 30-second preview only draws contacts.
-3. Lift all fingers and click **Keep Edge Direct** with the mouse to save the display and USB bus. Closing the panel or letting the trial expire cancels the test. After saving, **USB live** indicates a working touch connection. The telemetry indicator tracks game data separately.
-4. With the ship parked and Star Citizen in front, switch pages, scroll a list and rotate the hologram. Check steering and the menus before trying a live command. See [the beta hardware checks](validation-0.6.5.md).
+2. Launch Odyssey normally. Pin the Edge, then open **Settings → Touch input**. Click **Test Edge Direct**. Check the preview dots follow one and two fingers. The 30-second preview only draws contacts.
+3. Lift all fingers and click **Keep Edge Direct** with the mouse to save the display and USB bus. Closing the panel or letting the trial expire cancels the test. Tap the grid again after saving. **Edge Direct active** confirms a direct contact on this connection. The Settings gear shows a green dot. The telemetry indicator tracks game data separately.
+4. With the ship parked and Star Citizen in front, switch pages, scroll a list and rotate the hologram. Check steering and the menus before trying a live command. See [the beta hardware checks](validation-0.7.0.md).
 
 **If direct touch stops working**, switch to Odyssey with Alt+Tab. Use the mouse to check the pinned display, USB cable and saved bus ID. Retry the connection or select **Windows** to release touch. Closing Odyssey also releases the touchscreen but retains your saved preference.
 

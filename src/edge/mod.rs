@@ -234,6 +234,8 @@ impl Input {
                 Ok(()) => {
                     self.state.enabled = true;
                     self.state.testing = false;
+                    // Preview contacts never qualify as a live control gesture.
+                    self.state.touches = 0;
                 }
                 Err(e) => {
                     self.stop(emit);
@@ -309,9 +311,7 @@ impl Input {
                             for (&id, &(x, y)) in &points {
                                 if !self.points.contains_key(&id) {
                                     self.active |= 1 << id;
-                                    if self.panel {
-                                        self.state.touches = self.state.touches.saturating_add(1)
-                                    }
+                                    self.state.touches = self.state.touches.saturating_add(1);
                                     self.contact("down", id, x, y, emit);
                                 } else if self.active & (1 << id) != 0 && self.points[&id] != (x, y)
                                 {
@@ -326,7 +326,13 @@ impl Input {
                 }
             }
         }
-        if old != self.state {
+        // Outside the diagnostics panel only the first valid contact changes
+        // the live indicator. Reopening the panel sends the current total.
+        let mut previous = old;
+        if !self.panel && previous.touches > 0 {
+            previous.touches = self.state.touches;
+        }
+        if previous != self.state {
             self.send(emit)
         }
     }

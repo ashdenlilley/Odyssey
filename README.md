@@ -1,6 +1,12 @@
-# Odyssey 0.6.5
+# Odyssey 0.7.0
 
 Odyssey is a free cockpit companion for Star Citizen Alpha 5.0 on a Windows gaming PC with a 2560 × 720 Corsair Xeneon Edge. It is an independent fan project. RSI and Cloud Imperium Games do not support or endorse it.
+
+## New in 0.7.0 · INDUSTRY
+
+Tap **IND** beside **LAND** or on the pilot toolbar. **Exit** returns to the live displays. Try typing **QUA** on the touch keyboard, select Quantainium, then enter the quality and SCU. Carry that selection between **Market** and **Mining**, add separate lots to **Cargo**, or plan a haul from **Routes**. [Read the Industry guide](docs/industry.md) for the workflow and evidence rules.
+
+Price reports come from [UEX](https://uexcorp.space/api/documentation/). The desktop app starts a background update at launch and keeps validated snapshots locally. The [Star Citizen Wiki API](https://api.star-citizen.wiki/) supplies the bundled 5.0 mining equipment, locations and blueprint requirements. [Mining estimates](docs/industry-data.md) require manual scan values and in-game confirmation. No Industry button operates the ship or executes a trade.
 
 ## Install on Windows
 
@@ -20,7 +26,8 @@ Choose the folder containing your GLBs during Setup to import an existing collec
 1. Read the [Edge Direct setup and recovery guide](docs/edge-direct.md) before sharing a device. With Odyssey closed, install usbipd-win if needed. If you skipped the Setup component, use `.\Edge-Direct.ps1 -DownloadInstall` in Administrator PowerShell in the Odyssey folder. For offline installation from the portable ZIP, use `.\Edge-Direct.ps1 -Install`.
 2. Open **Start → Odyssey → Set up Edge Direct (Beta)** or run `.\Edge-Direct.ps1 -Configure` in the portable folder. Choose **S**, verify the Edge’s USB bus ID and confirm the device in the administrator window. Keep the original bus ID for removal.
 3. Launch Odyssey, select the Edge under **Settings → Enforce display**, then open **Touch input → Test Edge Direct**. In the 30-second preview, drag two fingers and check the dots. Lift both fingers and click **Keep Edge Direct** with the mouse. Closing the panel or letting the timer expire cancels the trial.
-4. With the ship parked, bring Star Citizen to the foreground. Check page taps, scrolling, ship rotation, steering and the game menus. Edge Direct still needs [physical Edge and in-game verification](docs/validation-0.6.5.md).
+4. Tap the grid again to confirm the live connection. **Settings → Touch input** shows **Edge Direct active** and the Settings gear gains a green dot after a direct contact. Reconnecting resets this check.
+5. With the ship parked, bring Star Citizen to the foreground. Check page taps, scrolling, ship rotation, steering and the game menus. Edge Direct still needs [physical Edge and in-game verification](docs/validation-0.7.0.md).
 
 To return to ordinary touch, use the mouse to choose **Touch input → Windows**. Closing Odyssey also releases the touchscreen, leaving the saved preference intact. USB sharing persists until you undo it. See [removing Odyssey](#removing-odyssey).
 
@@ -35,12 +42,12 @@ Odyssey saves estimates per reported ship variant. Recalling one never sends inp
 ## Cockpit features
 
 - **Settings → Instrument showcase** previews all 20 themes with isolated Power, Configuration and Diagnostics controls. Each power pip has one continuous bar. The live 5.0 telemetry feed reports system switches and drive status without per-system pip counts.
-- **Settings → Cockpit → Display** offers Eco, Standard and High rendering, plus separate **Reduce motion** and **Reduce effects** controls. Standard is the default. Try Eco first if the game and WebView compete for GPU time.
+- **Settings → Cockpit preferences → Display** offers Eco, Standard and High rendering, plus separate **Reduce motion** and **Reduce effects** controls. Standard is the default. Try Eco first if the game and WebView compete for GPU time.
 
 - **Master mode** cycles the ship’s mode from the lower left of the projection, the LAND and quantum strips, and the gunner toolbar. Use the advertised SDK action or assign the same **Cycle Master Mode (Short Press)** shortcut in the game and **Settings → Key bindings**.
 - **All doors**, **Door locks** and **Item ports** each have one toggle. Door readings come from the ship. The SDK does not report item port position.
 - Boost exhaust eases between readings and fades on release. High-G alerts have been removed. Live and recorded acceleration remain available.
-- **Settings → Cockpit** controls night brightness, automatic quantum view, operator layouts, pinning, swipe favourites and six QCK positions per ship and seat.
+- **Settings → Cockpit preferences** controls night brightness, automatic quantum view, operator layouts, pinning, swipe favourites and six QCK positions per ship and seat.
 - **LAND → 3D** lets you spin the ship over a level reference with location colours. Tap the checklist to choose its items. The five-second radar trace, clearance trend and touchdown grading use measured values.
 - **Quantum Travel → Expand quantum view** opens a full-width transit display. The **Quantum** demo exercises the entry, countdown and return.
 - **LOG → Debrief & replay** opens the local flight recorder. Inspect the last minute without affecting the live display or sending commands. Session summary history is opt-in.
@@ -103,7 +110,7 @@ Open **Settings → Audio alerts**. Tap **Test** for each cue, adjust the master
 
 ## The center display
 
-Tap the ship name to choose a GLB or restore automatic selection. A lock next to the name indicates a manual model override. The underlying live data always belongs to the actual vehicle. **Settings → Manufacturer theme** has 19 colour swatches. **Automatic** follows live class, manufacturer and display name independently of manual model selection. A ship change clears a manual model override. Demo follows its selected model. The default pilot, standby and unknown-ship palette is monochrome with coloured instrument accents. Use **Monochrome** to keep that palette on known ships. A manual colour choice applies to all stations. [Palette and visual references](docs/references.md) explain the 20 model prefixes.
+Open **Settings → Ship model** or tap the ship name to choose a GLB or restore automatic selection. A lock next to the name indicates a manual model override. The underlying live data always belongs to the actual vehicle. **Settings → Manufacturer theme** has 19 colour swatches. **Automatic** follows live class, manufacturer and display name independently of manual model selection. A ship change clears a manual model override. Demo follows its selected model. The default pilot, standby and unknown-ship palette is monochrome with coloured instrument accents. Use **Monochrome** to keep that palette on known ships. A manual colour choice applies to all stations. [Palette and visual references](docs/references.md) explain the 20 model prefixes.
 
 Drag horizontally or vertically through 360° to orbit, twist two fingers or Shift+drag to roll, pinch or scroll to zoom, and double-tap to reset. **Demo → Orbit** runs one inspection turn. The center camera starts 45° above the ship. The glass panels turn with it, the labels stay upright, and the model scales to keep its silhouette inside the glass. The **Self Status** and **Shields** MFDs mirror the center projection. **Follow heading** smooths turns over one nominal telemetry interval (50 ms). Readouts, warnings and actions use the latest received state. The reduced-motion setting skips interpolation.
 
@@ -144,13 +151,15 @@ A class such as `ORIG_600i` maps to `orig_600i.glb`. The Idris-P also matches th
 
 ## Local data and controls
 
+The Rust host requests public market data over HTTPS from `api.uexcorp.uk`, including in desktop Demo. Inspecting a material or viewing unsold cargo requests advertisements by UEX item ID. The game feed, search text, quality, quantities, bids entered by hand and location stay on this device. Bulk snapshots live in `%LOCALAPPDATA%\Odyssey\Industry`. Favourites and recent selections use WebView storage. Cargo and individual ads stay in memory.
+
 The Rust host reads the local game service through CIG's [5.0 SDK](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/). The desktop app sends no telemetry to an external service. Replay samples stay in memory. **Save locally** in LOG stores a limited session history on this device, including place and objective names. Use LOG to clear it. Windows can save the game telemetry passphrase separately for this account. Disconnect by selecting **Use demo** or exiting. Loss of fresh telemetry removes readings and disables live controls. No telemetry event presses a key. The app sends a single action only on user input and does not retry rejected actions.
 
 Press Win+R and open `%LOCALAPPDATA%\Odyssey`, or use **User → Open profile.cmd** in the portable folder. The version-independent [user profile](docs/controls.md) stores port, SDK preference, MFD pages, per-variant pip estimates, theme, heading, guidance and alert options in `settings.json`, shortcuts in `controls.json` and the display pin and touch source in `display.json`. `telemetry.dpapi` is the optional Windows-protected secret for this user and port. Keep the profile in place across upgrades. When moving to another PC, copy only preferences and re-enter the passphrase. Choose the new display if needed. Keep personal models and credentials out of source control. For this private build, send support or privacy questions to the project maintainer through the original Odyssey workspace conversation. Never include a passphrase or a live telemetry dump in a public report.
 
 ## Build and verify
 
-See [0.6.5 validation and hardware checks](docs/validation-0.6.5.md). The executable contains the frontend, 38 spoken cues, three alert tones and fonts. Rust owns the window, indexed model file access, gRPC connection, stale-frame checks, actions and Windows input. The embedded WebView2 UI uses Three.js, the meshoptimizer decoder and a custom normal/depth shader. The renderer combines static geometry per ship, renders the 840 × 538 cockpit and 1120 × 538 landing views with supersampled hulls and avoids idle redraws. The host wakes on new telemetry and sends the newest view if the UI falls behind. No Node server is needed for desktop use.
+See [0.7.0 validation and hardware checks](docs/validation-0.7.0.md). The executable contains the frontend, 38 spoken cues, three alert tones and fonts. Rust owns the window, indexed model file access, gRPC connection, stale-frame checks, actions and Windows input. The embedded WebView2 UI uses Three.js, the meshoptimizer decoder and a custom normal/depth shader. The renderer combines static geometry per ship, renders the 840 × 538 cockpit and 1120 × 538 landing views with supersampled hulls and avoids idle redraws. The host wakes on new telemetry and sends the newest view if the UI falls behind. No Node server is needed for desktop use.
 
 Use current stable Rust with the MSVC build tools on Windows, Node 24 or newer, npm, Git and `protoc` on PATH. From the source folder run the following commands.
 

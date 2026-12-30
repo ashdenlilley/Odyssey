@@ -218,7 +218,7 @@ export function away(s) {
   return {
     toolbar: `<button data-open="link" class="${s.demo ? 'caution' : s.connected ? 'online' : ''}">${linkBadge(s)}</button>
     <div class="identity">${icon(gunner ? 'cross' : 'pilot', 30)}<b>${esc(a?.player_name || (gunner ? 'Crew' : 'Pilot'))}</b><span>${esc(role)}</span></div>
-    <div class="field-actions">${gunner ? masterButton(s) : ''}${serverBadge(f, true)}<button data-open="log">LOG</button><button data-open="shortcuts">${icon('keyboard')} QCK</button><button data-open="settings" aria-label="Settings">${icon('gear')}</button></div>`,
+    <div class="field-actions">${gunner ? masterButton(s) : ''}${serverBadge(f, true)}<button data-industry aria-label="Industry">IND</button><button data-open="log">LOG</button><button data-open="shortcuts">${icon('keyboard')} QCK</button><button data-open="settings" aria-label="Settings">${icon('gear')}</button></div>`,
     left: gunner ? loadout(f) : environment(f),
     center: vitals(f.actor?.vitals),
     right: gunner ? turret(f) : mission(f),

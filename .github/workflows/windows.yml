@@ -58,6 +58,7 @@ jobs:
             if ($errors.Count) { throw ($errors | Out-String) }
           }
           & ./scripts/test-edge-rule.ps1 -Helper ./dist/Edge-Direct.ps1
+          & ./scripts/test-edge-setup.ps1 -Helper ./dist/Edge-Direct.ps1
           . ./dist/Watch-Odyssey.ps1 -Check
           if (-not (Test-OdysseyLaunch -GameIds @(1) -PreviousIds @() -AlreadyRunning $false)) { throw 'Missed game start' }
           if (Test-OdysseyLaunch -GameIds @() -PreviousIds @(1) -AlreadyRunning $false) { throw 'Launched after exit' }

@@ -11,9 +11,11 @@ The [RSI telemetry guide](https://developers.robertsspaceindustries.com/sc/sdk/5
 
 ## Reading connection status
 
-In Odyssey 0.6.5, **Live** means fresh telemetry is arriving. **Armed** adds an enabled SDK command route and a list of actions from the game. A menu, a loading screen or a missing player can still prevent commands. Open the connection panel to check availability. A connected stream can carry useful data even when the game advertises no actions.
+In Odyssey 0.7.0, **Live** means fresh telemetry is arriving. **Armed** adds an enabled SDK command route and a list of actions from the game. A menu, a loading screen or a missing player can still prevent commands. Open the connection panel to check availability. A connected stream can carry useful data even when the game advertises no actions.
 
-The optional [Edge Direct (Beta)](edge-direct.md) connection is independent of game telemetry. **USB live** under **Settings → Enforce display → Touch input** reports the touchscreen connection. You can test that connection in Demo. Its test contacts only draw dots in the preview. Windows keyboard shortcuts require Star Citizen in front during live gameplay.
+[Industry](industry.md) uses the reported location hierarchy for local filters and route origins, and the ship name for equipment suggestions. Enter rock readings, actual equipment, capacity, quantity and work orders manually. The separate Rust workers fetch public market reports from UEX. They have no access to the telemetry connection.
+
+The optional [Edge Direct (Beta)](edge-direct.md) connection is independent of game telemetry. **Edge Direct active** under **Settings → Touch input** confirms a direct contact since connecting and saving the touch source. You can test that connection in Demo. Its test contacts only draw dots in the preview. Windows keyboard shortcuts require Star Citizen in front during live gameplay.
 
 ## What a live frame can supply
 
@@ -78,6 +80,6 @@ Direct controls use only names supplied by the current session's `ListTriggerabl
 
 ## Verification
 
-Run `cargo test --locked telemetry::` after building the web assets. The tests use CIG's loopback mock server and synthetic frames. They check authentication, optional fields, face ordering, burst coalescing, frozen and silent streams, recovery, tap and hold dispatch, rejection, and contract revisions. The mock cannot verify a particular installed game patch, cockpit or physical display. See the [beta validation and hardware checks](validation-0.6.5.md).
+Run `cargo test --locked telemetry::` after building the web assets. The tests use CIG's loopback mock server and synthetic frames. They check authentication, optional fields, face ordering, burst coalescing, frozen and silent streams, recovery, tap and hold dispatch, rejection, and contract revisions. The mock cannot verify a particular installed game patch, cockpit or physical display. See the [beta validation and hardware checks](validation-0.7.0.md).
 
 This is an independent companion for Star Citizen. RSI and Cloud Imperium Games do not support or endorse it. The SDK's developer terms and notice accompany Odyssey in `LICENSE-CIG` and `NOTICE`.

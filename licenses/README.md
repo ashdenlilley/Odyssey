@@ -4,7 +4,7 @@ The Star Citizen SDK dependencies are `sc-telemetry-client` and `sc-telemetry-pr
 
 | Component | License and copyright notices |
 | --- | --- |
-| Rust crates | [Index and full notices](Rust-crates.txt) for the 135 registry packages in the Windows dependency graph |
+| Rust crates | [Index and full notices](Rust-crates.txt) for the 151 registry packages in the Windows dependency graph |
 | Rust standard library 1.101.0 | [Copyright and dependency notices](Rust-library.html) and [runtime licenses](Native-runtime.txt) |
 | GNU LLVM build | [MinGW-w64 runtime, winpthreads and LLVM](Native-runtime.txt) |
 | Microsoft WebView2 loader 1.0.3800.47 | [Microsoft license](Microsoft.Web.WebView2-LICENSE.txt) and [third-party notices](Microsoft.Web.WebView2-NOTICE.txt) |

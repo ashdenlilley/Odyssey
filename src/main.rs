@@ -5,6 +5,7 @@ mod controls;
 mod display;
 #[cfg(any(windows, test))]
 mod edge;
+mod industry;
 mod profile;
 mod telemetry;
 
@@ -170,6 +171,10 @@ fn resource(path: &str, models: &Models) -> Response<Cow<'static, [u8]>> {
             "text/css",
             Cow::Borrowed(include_bytes!("../web/instruments.css")),
         ),
+        "/industry.css" => (
+            "text/css",
+            Cow::Borrowed(include_bytes!("../web/industry.css")),
+        ),
         "/showcase.css" => (
             "text/css",
             Cow::Borrowed(include_bytes!("../web/showcase.css")),
@@ -200,6 +205,12 @@ fn resource(path: &str, models: &Models) -> Response<Cow<'static, [u8]>> {
 #[serde(tag = "cmd", rename_all = "snake_case")]
 enum Command {
     Ready,
+    IndustryRefresh,
+    IndustryListings {
+        item: u32,
+    },
+    #[serde(skip)]
+    IndustryEvent(String),
     #[serde(skip)]
     FrameReady,
     Connect {
@@ -514,6 +525,13 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     let mut link: Option<telemetry::Link> = None;
+    let industry_ui = ui.clone();
+    let industry = industry::Industry::start(data_dir.join("Industry"), move |event, data| {
+        // Serialize bulk responses off the UI thread. Only the native workers
+        // create this command and choose its constant event name.
+        let script = format!("window.odyssey?.('{event}',{data})");
+        let _ = industry_ui.send_event(Command::IndustryEvent(script));
+    });
     let mut holding: Option<(Trigger, controls::PowerHold)> = None;
     let power_wake = ui.clone();
     let mut skip_startup = env::args_os().any(|arg| arg == "--demo");
@@ -579,10 +597,41 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                         }),
                     );
                     link = saved.map(|secret| start_link(secret, user.port(), user.sdk_actions()));
+                    if !industry.sync(industry::Sync::Ready) {
+                        emit(
+                            &web,
+                            "industry",
+                            json!({"state":"UNAVAILABLE","error":"Industry sync unavailable"}),
+                        );
+                    }
                     #[cfg(windows)]
                     {
                         emit(&web, "displays", displays.state());
                         refresh_input(&mut direct, &displays, &window, Some(false), &web);
+                    }
+                }
+                Command::IndustryEvent(script) => {
+                    let _ = web.evaluate_script(&script);
+                }
+                Command::IndustryRefresh => {
+                    if !industry.sync(industry::Sync::Refresh) {
+                        emit(
+                            &web,
+                            "industry",
+                            json!({"error":"Industry refresh busy or unavailable"}),
+                        );
+                    }
+                }
+                Command::IndustryListings { item } => {
+                    if !industry.inspect(item) {
+                        emit(
+                            &web,
+                            "industry_listings",
+                            json!({
+                                "item":item,"listings":[],"updated":0,
+                                "error":"UEX listings busy or unavailable"
+                            }),
+                        );
                     }
                 }
                 Command::Displays => {

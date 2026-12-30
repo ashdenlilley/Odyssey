@@ -111,6 +111,16 @@ try {
   await choose('right', 'Configuration');
   await tap('#setup');
   await page.screenshot({ path: 'screenshots/settings.png' });
+  assert.equal(await page.locator('.settings [data-model], .settings [data-theme-id]').count(), 0);
+  await tap('.settings [data-open=edge]');
+  await tap('.edge header [data-open=settings]');
+  await tap('.settings [data-open=model]');
+  assert.equal(await page.locator('.model [data-model=""]').getAttribute('aria-pressed'), 'true');
+  await tap('.model [data-open=settings]');
+  await tap('.settings [data-open=theme]');
+  await tap('.theme [data-open=settings]');
+  await tap('.settings [data-open=theme]');
+  await page.screenshot({ path: 'screenshots/themes.png' });
   const swatches = await page
     .locator('.brands [data-swatch]')
     .evaluateAll((items) =>
@@ -133,6 +143,7 @@ try {
       id + ' swatch must match deck',
     );
     await tap('#setup');
+    await tap('.settings [data-open=theme]');
     assert.equal(await page.locator('.brands [aria-pressed=true]').getAttribute('data-theme-id'), id);
     assert.ok(
       await page.locator('.dialog').evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
@@ -142,6 +153,7 @@ try {
   await tap('[data-theme-id=anvl]');
   assert.equal(await page.locator('#deck').getAttribute('data-theme'), 'anvl');
   await tap('#setup');
+  await tap('.settings [data-open=theme]');
   await tap('[data-theme-id=""]');
   await tap('#setup');
   await tap('#modal [data-open=keys]');

@@ -313,8 +313,8 @@
 .palette-title > h3 {
   margin-right: auto;
 }
-.dialog.settings .palette-title button {
-  height: 46px;
+.dialog.theme .palette-title button {
+  height: 56px;
   font-size: 20px;
 }
 .dialog header {

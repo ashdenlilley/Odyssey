@@ -15,10 +15,13 @@ The Windows Power Management page adds a keyboard route for [13 configurable com
 - The motion test at 2560 × 720 used Chrome 159, Apple M4 Pro Metal and simulated 20 Hz telemetry. The cockpit case loaded 12 lit pips. Combat, quantum transit and approach each averaged 60 fps. Their 95th percentile frame intervals were 18.2, 18.4 and 18.3 ms respectively. These are local frame callbacks.
 - Host and Windows x64 release builds were produced on macOS. Rust formatting, Clippy with warnings denied on both targets and workflow lint passed. Windows Setup and the Windows application are unsigned.
 
+## Edge Direct recovery update
+
+Offline PowerShell fixtures exercise Windows enforcement labels, active and inactive profiles, blocked policies, exact network scope, delayed policy updates, interrupted setup and a matching completed share. Browser checks at 2560 × 720 cover independent ship and theme submenus, preview isolation, the first direct touch, reconnects and disconnects. Rust tests cover contact counting and cancellation. These checks use simulated inputs.
+
 ## Physical checks still needed
 
 1. Back up the existing profile if a rollback is planned. Check the [upgrade and Edge Direct instructions](validation-0.6.4-beta.1.md#checks-still-required-on-windows).
 2. While parked, follow the [power guide](controls.md#hybrid-power-management). Verify one step in each direction and both 600 ms limit commands with the game in front. Compare the results on the game MFD, including when no spare power remains.
 3. Switch ships, restart Odyssey and check that the prior count and range return for each variant. Verify Sync changes only Odyssey and that Reset asks before acting.
 4. Verify menu, seat change, focus loss and exit release held shortcuts. Check input, steering and cursor behaviour on the physical Edge. Compare rendering with the game running.
-

@@ -162,11 +162,13 @@ try {
   assert.equal(await theme(), 'aegs');
   await ship('aegs_idris_p_fw_25');
   await tap('#setup');
+  await tap('.settings [data-open=theme]');
   await tap('[data-theme-id=mono]');
   assert.equal((await last('save_settings')).settings.theme, 'mono');
   await packet(frame);
   assert.equal(await theme(), 'mono');
   await tap('#setup');
+  await tap('.settings [data-open=theme]');
   await tap('[data-theme-id=""]');
   assert.equal(await theme(), 'aegs');
   assert.equal(await visible('#threat'), false);

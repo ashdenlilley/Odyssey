@@ -1,4 +1,4 @@
-ODYSSEY 0.6.5   /   USER PROFILE
+ODYSSEY 0.7.0   /   USER PROFILE
 
 Run Odyssey once, then use Open profile.cmd. You can also press Win+R
 and open %LOCALAPPDATA%\Odyssey.
@@ -11,6 +11,7 @@ controls.json     Keyboard shortcuts including the 13 power bindings
 display.json      Pinned display and optional Edge Direct USB bus ID
 telemetry.dpapi   Optional encrypted passphrase for this account and port
 SCmodels          Ship models and optional pilot.glb
+Industry          Local UEX snapshots and optional mining or crafting references
 
 Open Start > Odyssey > Ship models to add GLBs. Restart after changes.
 To move PCs, close Odyssey. Transfer settings.json, controls.json and

@@ -41,17 +41,29 @@ fn preview_needs_a_complete_gesture_then_reuses_the_connection() {
         &mut emit,
     );
     assert!(input.state.enabled);
+    assert_eq!(
+        input.state.touches, 0,
+        "preview touches must not confirm live input"
+    );
     assert!(lease.0.lock().unwrap().deadline.is_none());
     assert_eq!(events.iter().filter(|e| e.0 == "edge_preview").count(), 4);
     assert!(events.iter().all(|e| e.0 != "native_touch"));
     input.sync("D", Some("2-4"), true, Some(false), || {}, &mut |_, _| {});
     let mut actions = Vec::new();
+    let mut confirmations = Vec::new();
     let mut emit = |name: &str, d: Value| {
         if name == "native_touch" {
             actions.push(d["type"].as_str().unwrap().to_owned())
+        } else if name == "edge" {
+            confirmations.push((
+                d["signal"].as_bool().unwrap(),
+                d["touches"].as_u64().unwrap(),
+            ))
         }
     };
     for (target, ids) in [
+        (None, vec![4]),
+        (None, vec![]),
         (Some(1), vec![1]),
         (Some(2), vec![1]),
         (Some(2), vec![]),
@@ -62,10 +74,13 @@ fn preview_needs_a_complete_gesture_then_reuses_the_connection() {
         frame(&lease, &ids);
         input.drain(target, &mut emit);
     }
+    assert_eq!(input.state.touches, 3);
     lease.push(Update::Failed("Cable removed"), &|| {});
     input.drain(None, &mut emit);
     assert_eq!(actions, ["down", "cancel", "down", "up", "down", "cancel"]);
+    assert_eq!(confirmations, [(true, 1), (false, 0)]);
     assert!(!input.state.signal && input.state.enabled);
+    assert_eq!(input.state.touches, 0);
     assert!(lease.check().is_err());
 }
 

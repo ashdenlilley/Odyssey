@@ -19,6 +19,7 @@ import { compass } from './instruments.js';
 import { signals } from './signals.js';
 import logo from '../assets/odyssey.svg';
 import { touchBridge } from './touch.js';
+import { createIndustry } from './industry.js';
 import { Pilot } from './pilot.js';
 import { station, preview, away, performancePanel, shortcuts } from './stations.js';
 import { displaySettings } from './displays.js';
@@ -173,6 +174,19 @@ function cancelInputs() {
   touch.cancel();
   ping = null;
   swipe = null;
+}
+const industry = createIndustry({ paint, send, notice });
+function showIndustry(open) {
+  cancelInputs();
+  // Keep the underlying displays mounted, including the current WebGL pose.
+  // Move the live warning out of the inert cockpit while the overlay owns input.
+  if (open) $('threat').before($('proximity'));
+  else $('land').before($('proximity'));
+  $('industry').hidden = !open;
+  $('deck').dataset.industry = String(open);
+  isolateDialog(false);
+  if (open) industry.show(s.frame);
+  else industry.hide();
 }
 let demoTimer, boostTimer, swipe;
 function flyQuantum() {
@@ -345,6 +359,7 @@ function update() {
     if ($('pip-sync') || $('pip-reset')) dismiss();
   }
   guidance(current, field);
+  if (!$('industry').hidden) industry.observe(s.frame);
   if (field) {
     const vehicle = s.frame.vehicle?.state;
     chooseTheme(
@@ -562,7 +577,8 @@ function modalStatus() {
 }
 function isolateDialog(open) {
   if (open && document.activeElement?.closest('#deck > section')) document.activeElement.blur();
-  for (const region of document.querySelectorAll('#deck > section')) region.inert = open;
+  for (const region of document.querySelectorAll('#deck > section'))
+    region.inert = open || (!$('industry').hidden && region !== $('industry'));
 }
 function closeEdgePanel() {
   if ($('edge-settings')) {
@@ -594,6 +610,75 @@ function examples() {
     .join(
       '',
     )}${s.station === 'ship' ? '<button data-orbit>Orbit</button><button data-boost>Boost</button><button data-missile>Missile test</button>' : ''}</div>`;
+}
+function settingsHome() {
+  const groups = [
+    [
+      'Connections',
+      [
+        ['link', 'link', 'Telemetry', 'Game connection and signals'],
+        ['displays', 'display', 'Enforce display', 'Pin or unlock a monitor'],
+        ['edge', 'mouse', 'Touch input', s.windows ? 'Windows' : 'Windows app only'],
+      ],
+    ],
+    [
+      'Appearance',
+      [
+        ['model', 'hull', 'Ship model', 'Automatic or manual selection'],
+        ['theme', 'drop', 'Manufacturer theme', 'Colours and hologram lighting'],
+        ['showcase', 'perspective', 'Instrument showcase', 'Preview MFD styles'],
+      ],
+    ],
+    [
+      'Controls',
+      [
+        ['cockpit', 'dual', 'Cockpit preferences', 'Layout, rendering and motion'],
+        ['keys', 'keyboard', 'Key bindings', 'Shortcuts and power controls'],
+        ['audio', 'sound', 'Audio alerts', 'Volume and warning sounds'],
+      ],
+    ],
+    [
+      'Flight',
+      [
+        ['guidance', 'landing', 'Guidance', 'Landing, survival and voice'],
+        ['warnings', 'warning', 'Alert history', 'Warnings for this seat'],
+        ['log', 'contract', 'Flight log', 'Review the current session'],
+      ],
+    ],
+  ];
+  const item = ([view, glyph, title, hint]) => {
+    const disabled = view === 'edge' && !s.windows;
+    const status = view === 'edge' && s.windows ? 'id="edge-settings-status" aria-live="polite"' : '';
+    return `<button ${disabled ? 'disabled' : `data-open="${view}"`}>
+      ${icon(glyph, 29)}<span>${title}<small ${status}>${hint}</small></span>${disabled ? '' : icon('right', 20)}
+    </button>`;
+  };
+  const menu = groups.map(
+    ([category, items]) => `<section><h3>${category}</h3>${items.map(item).join('')}</section>`,
+  );
+  return `<nav aria-label="Settings sections" class="settings-menu">${menu.join('')}</nav>
+    <div class="toolbar settings-actions">
+      <button data-track aria-pressed="${s.tracking}">${icon('cross', 23)} Follow heading <b>${s.tracking ? 'On' : 'Off'}</b></button>
+      <button data-reset>${icon('reset', 23)} Reset view</button>
+      ${s.displays?.pinned && !s.displays.bypassed ? '' : `<button data-full>${icon('full', 23)} Toggle fullscreen</button>`}
+      ${native ? `<button data-exit>${icon('power', 23)} Exit Odyssey</button>` : ''}
+    </div>
+    ${s.demo ? examples() : ''}`;
+}
+function themeMenu() {
+  const choice = (id, label, mark = '') =>
+    `<button data-theme-id="${id}" class="${s.theme === id ? 'selected' : ''}" aria-pressed="${s.theme === id}">${mark}${label}</button>`;
+  const options = themes.map((id) =>
+    choice(id, makers[id], `<i data-swatch="${id}" style="--rgb:${swatch(id)};--holo:${swatch(id)}"></i>`),
+  );
+  options.push(
+    choice('mono', 'Monochrome', `<i style="--rgb:${swatch('mono')};--holo:${swatch('mono')}"></i>`),
+  );
+  return `<div class="palette-title">
+    <h3>${s.theme ? 'Locked' : 'Automatic'} · ${makers[$('deck').dataset.theme] || 'Monochrome'}</h3>
+    ${choice('', 'Automatic', icon('reset', 23))}
+    </div><div class="brands">${options.join('')}</div>
+    <p>Automatic follows your ship’s manufacturer. A manual choice applies to every ship and the pilot display.</p>`;
 }
 function open(view, initial) {
   if (view === 'edge' && !s.windows) return;
@@ -635,14 +720,16 @@ function open(view, initial) {
   } else if (view === 'model') {
     caption = 'Ship model';
     html = `<div class="search"><input placeholder="Filter ships" aria-label="Filter ships" id="filter" autocomplete="off">
-      <button data-model="" class="${!s.manual ? 'selected' : ''}">Automatic</button></div>
+      <button data-model="" aria-pressed="${!s.manual}" class="${!s.manual ? 'selected' : ''}">Automatic</button></div>
       <div class="scroll library">${
         s.models
           .map(
-            (id) => `<button class="${s.manual === id ? 'selected' : ''}" data-model="${esc(id)}">
+            (
+              id,
+            ) => `<button class="${s.manual === id ? 'selected' : ''}" aria-pressed="${s.manual === id}" data-model="${esc(id)}">
       <span>${esc(maker(id))}</span>${esc(title(id))}</button>`,
           )
-          .join('') || '<p>No GLB files found. Put SCmodels beside Odyssey and restart.</p>'
+          .join('') || '<p>No GLB files found. Add ship models to the folder below and restart Odyssey.</p>'
       }</div><p class="folder">${s.models.length} models · ${esc(s.folder || 'Local preview')}</p>`;
   } else if (view === 'performance' || view === 'shortcuts') {
     caption =
@@ -665,14 +752,12 @@ function open(view, initial) {
     caption = 'Enforce display';
     html = `<div id="monitor-settings">${displaySettings(s)}</div>`;
     if (s.windows) send('displays');
+  } else if (view === 'theme') {
+    caption = 'Manufacturer theme';
+    html = themeMenu();
   } else if (view === 'settings') {
     caption = `Odyssey ${appInfo.version} · Settings`;
-    html = `<div class="toolbar"><button data-open="link">${icon('link')} Telemetry</button><button data-open="model">${icon('hull')} Ship model</button><button data-open="guidance">${icon('landing')} Guidance</button><button data-full>${icon('full')} Fullscreen</button></div>
-      <div class="toolbar"><button data-open="keys">${icon('keyboard')} Key bindings</button><button data-open="audio">${icon('sound')} Audio alerts</button><button data-open="cockpit">${icon('hull')} Cockpit</button><button data-open="displays">${icon(s.displays?.pinned ? 'lock' : 'display')} Enforce display</button></div>
-      <div class="palette-title"><h3>Manufacturer theme · ${s.theme ? 'Locked' : 'Automatic'} / ${makers[$('deck').dataset.theme] || 'Mono'}</h3><button data-open="showcase">Instrument showcase</button><button data-theme-id="mono" aria-pressed="${s.theme === 'mono'}" class="${s.theme === 'mono' ? 'selected' : ''}">Monochrome</button></div><div class="brands">${['', ...themes].map((k) => `<button data-theme-id="${k}" class="${s.theme === k ? 'selected' : ''}" aria-pressed="${s.theme === k}">${k ? `<i data-swatch="${k}" style="--rgb:${swatch(k)};--holo:${swatch(k)}"></i>` : icon('reset', 23)}${makers[k] || 'Automatic'}</button>`).join('')}</div>
-      <div class="toolbar"><button data-track class="${s.tracking ? 'selected' : ''}">Follow heading · ${s.tracking ? 'On' : 'Off'}</button><button data-reset>${icon('reset')} Reset view</button>
-      <button data-open="log">Flight log</button><button data-open="warnings">Alert history</button>${native ? '<button data-exit>Exit Odyssey</button>' : ''}</div>
-      ${s.demo ? examples() : ''}`;
+    html = settingsHome();
   } else {
     caption = 'Telemetry';
     html = linkDialog(s, native, examples());
@@ -681,14 +766,24 @@ function open(view, initial) {
   ping = null;
   isolateDialog(true);
   $('modal').hidden = false;
-  const back =
-    view === 'signals'
-      ? 'link'
-      : view === 'edge'
-        ? 'displays'
-        : ['keys', 'audio', 'displays', 'guidance', 'cockpit', 'warnings', 'log'].includes(view)
-          ? 'settings'
-          : null;
+  let back;
+  if (view === 'signals') back = 'link';
+  else if (view === 'edge' && $('monitor-settings')) back = 'displays';
+  else if (
+    [
+      'theme',
+      'model',
+      'edge',
+      'keys',
+      'audio',
+      'displays',
+      'guidance',
+      'cockpit',
+      'warnings',
+      'log',
+    ].includes(view)
+  )
+    back = 'settings';
   const nav = back
     ? `<button data-open="${back}" aria-label="${back === 'link' ? 'Telemetry' : back === 'displays' ? 'Enforce display' : 'Settings'}">${icon('left')}</button>`
     : '';
@@ -696,8 +791,8 @@ function open(view, initial) {
   $('modal').innerHTML =
     `<section class="dialog ${view}" role="dialog" aria-modal="true" aria-label="${caption}">
     <header>${nav}${brand}<span>${caption}</span><button data-close aria-label="Close">${icon('close')}</button></header>${html}</section>`;
+  if (view === 'settings' || view === 'edge') showEdge(s);
   if (view === 'edge') {
-    showEdge(s);
     send('edge_panel', { open: true });
   }
   if (view === 'sync') paint('pip-sync', syncPanel(s.pips, s.pipDraft));
@@ -762,6 +857,7 @@ function open(view, initial) {
 
 function canSend() {
   return (
+    $('industry').hidden &&
     s.connected &&
     s.canSend !== false &&
     s.station !== 'standby' &&
@@ -871,6 +967,11 @@ document.addEventListener('click', (e) => {
     container = b.closest('.mfd'),
     side = s.sides[container?.id === 'left' ? 0 : 1];
   if (b.closest('#key-editor,.alert-row,#showcase')) return;
+  if ('industry' in d) return showIndustry(true);
+  if (b.closest('#industry')) {
+    if (d.ind === 'exit') return showIndustry(false);
+    return industry.action(d.ind, d.value);
+  }
   if (d.edge) {
     if (d.edge === 'windows' && (s.edge.enabled || s.edge.testing)) send('set_edge', { enabled: false });
     if (d.edge === 'keep') send('set_edge', { enabled: true });
@@ -1124,7 +1225,10 @@ document.addEventListener('click', (e) => {
   update();
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') dismiss();
+  if (e.key === 'Escape') {
+    if (!$('industry').hidden && $('modal').hidden) showIndustry(false);
+    else dismiss();
+  }
   if (e.key === 'F11') {
     e.preventDefault();
     send('fullscreen');
@@ -1132,6 +1236,7 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 window.odyssey = (event, data) => {
+  if (event === 'industry' || event === 'industry_listings') return industry.receive(event, data);
   if (event === 'native_touch') {
     // A USB frame can precede the first signal update in the same native batch.
     if (s.edge.enabled && s.edge.ready && !s.edge.testing) touch.contact(data);

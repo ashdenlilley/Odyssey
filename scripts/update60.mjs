@@ -257,6 +257,7 @@ try {
   await choose('Power Management');
   for (const id of themes) {
     await tap('#setup');
+    await tap('.settings [data-open=theme]');
     await tap('[data-theme-id="' + id + '"]');
     await check(id);
     if (['orig', 'aegs', 'rsi', 'anvl', 'drak', 'crus', 'espr', 'vncl'].includes(id)) await shot(id);

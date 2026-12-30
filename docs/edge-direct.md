@@ -1,4 +1,4 @@
-# Edge Direct BETA · Windows x64 · 0.6.5
+# Edge Direct BETA · Windows x64 · 0.7.0
 
 **Windows** is the default touch source. Edge Direct gives Odyssey exclusive access to the Edge’s USB touch controller while it is testing or connected. Windows and every other app lose touch from that controller until Odyssey releases it. The display still shows video. Keep a physical mouse and keyboard available.
 
@@ -18,22 +18,41 @@ Both paths check the [WinGet SHA-256](https://github.com/microsoft/winget-pkgs/b
 ## 2. Identify and share only the Edge
 
 1. Open **Start → Set up Edge Direct (Beta)** or run `.\Edge-Direct.ps1 -Configure`. The first window lists matching controllers without making changes. If unsure, compare the list with the Edge’s USB cable disconnected and reconnected. Open the guide again to refresh it. Record the **BusId** that disappears and returns. Stop if you cannot identify it unambiguously.
-2. Choose **S** to set up and enter the bus ID. With one available controller, Enter selects the displayed ID. Approve the Windows administrator prompt. Check the identifier in the elevated window and type the exact bus ID again to confirm. Keep all USB connections unchanged until setup finishes.
+2. Choose **S** to set up or recheck the Edge and enter the bus ID. With one available controller, Enter selects the displayed ID. Approve the Windows administrator prompt. Check the identifier in the elevated window and type the exact bus ID again to confirm. Keep all USB connections unchanged until setup finishes.
 3. For manual setup, `.\Edge-Direct.ps1` lists devices without changing them. In administrator PowerShell run the following command, replacing `2-4` with the Edge’s actual bus ID.
 
    ```powershell
    .\Edge-Direct.ps1 -Setup -BusId 2-4
    ```
 
-The installer adds a service and a [firewall exception for local subnets](https://github.com/dorssel/usbipd-win#how-to-install). Odyssey connects only to `127.0.0.1:3240`. Setup stops if there are existing USB shares or policies. It adds an inbound block on TCP 3240 for usbipd, excludes loopback, checks the [effective firewall policy](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/rules) and tests the local connection before sharing the selected device. Existing rules stay unchanged.
+The installer adds a service and a [firewall exception for local subnets](https://github.com/dorssel/usbipd-win#how-to-install). Odyssey connects only to `127.0.0.1:3240`. Setup stops if there are other USB shares or policies. It adds an inbound block on TCP 3240 for usbipd, excludes loopback, checks the [effective firewall policy](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/rules) and tests the local connection before sharing the selected device. Existing rules stay unchanged.
 
 The **share persists across reboots** and other local software can connect to it. Leave the firewall and block enabled. Do not open TCP 3240 to the network, force a driver change or use this setup alongside other USB/IP clients. Use Windows input if these checks fail.
+
+### If setup retained a block
+
+Leave the firewall and the Odyssey rule enabled. Close Odyssey and choose **S** again with the original Edge and bus ID. The helper rechecks a pending rule before sharing. For an existing share it verifies the recorded controller, port, share ID and effective block without binding again. If any of those identities conflict, setup stops.
+
+A firewall failure names the stage and failed check. Record that message before closing the window. A policy that disables local rules, an inactive rule or a different network scope prevents verification. Do not open the port or share the device manually. If the message reports a share already exists and verification failed, use **U** for the original bus ID to stop sharing. See interrupted setup below for an unrecorded share.
 
 ## 3. Test with a physical mouse ready
 
 1. Run Odyssey as your normal Windows user. Set Windows to **Extend**, landscape, 2560 × 720. In **Settings → Enforce display**, pin the active Edge.
-2. Open **Touch input**, select **Windows** and click **Test Edge Direct**. The exclusive preview lasts 30 seconds. Drag a finger across the Edge, check that the dots follow it and test two fingers. Closing the panel or letting the timer expire ends the test.
-3. After a successful contact, click **Keep Edge Direct** with the physical mouse before time runs out. Odyssey remembers this display and USB bus. With the ship parked, switch to Star Citizen and test page changes, swipes and ship rotation. Verify steering continues, the Windows arrow stays away during flight and the game cursor works in mobiGlas, the map and inventory.
+2. Open **Settings → Touch input**. With **Windows** selected, click **Test Edge Direct**. The exclusive preview lasts 30 seconds. Drag a finger across the Edge, check that the dots follow it and test two fingers. Closing the panel or letting the timer expire ends the test.
+3. After a successful contact, click **Keep Edge Direct** with the physical mouse before time runs out. Odyssey remembers this display and USB bus.
+4. Tap the preview grid **again** after saving. Check for **Edge Direct active** in green and a rising contact count. A small green dot appears on the Settings gear. Test touches never count towards this confirmation.
+5. With the ship parked, switch to Star Citizen and test page changes, swipes and ship rotation. Verify steering continues, the Windows arrow stays away during flight and the game cursor works in mobiGlas, the map and inventory.
+
+### Read the status in Settings → Touch input
+
+| Status | Meaning |
+| --- | --- |
+| Windows touch | Windows handles the Edge. Installing the driver and verifying USB setup alone leave this setting unchanged. |
+| Edge Direct test | A temporary, preview-only trial is running. |
+| Connecting to USB | Odyssey is opening the saved controller. |
+| USB connected · Tap Edge | The controller is open. Tap the grid to confirm that direct touch reaches Odyssey. |
+| Edge Direct active | Odyssey received a valid direct contact in this connection. Touch the grid again to verify current input. The counter starts over on reconnect. |
+| Edge Direct offline or paused | Check the message, cable and pinned display. Use the mouse to retry or choose Windows. |
 
 ## Release, recover or remove
 

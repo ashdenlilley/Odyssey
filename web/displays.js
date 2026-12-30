@@ -1,10 +1,12 @@
 import { esc, icon } from './graphics.js';
+import { edgeStatus } from './edge.js';
 
 export function displaySettings({ displays, windows, edge }) {
   if (!windows || displays?.supported === false)
     return '<p>Display enforcement is available in the Windows application. Choose a monitor there to keep Odyssey fullscreen above ordinary windows.</p>';
   if (!displays) return '<p>Reading connected displays…</p>';
   const { items, pinned, bypassed, parked } = displays;
+  const { label: input, tone } = edgeStatus({ edge, displays });
   const message = bypassed
     ? 'Windowed override active. Select the saved display to resume enforcement.'
     : parked
@@ -30,7 +32,7 @@ export function displaySettings({ displays, windows, edge }) {
     </section>
     <button data-open="edge">
       Touch input <span>Edge Direct <b>Beta</b></span>
-      <strong>${edge.enabled ? (edge.signal && edge.ready ? 'USB live' : 'USB paused') : 'Windows'}</strong>
+      <strong data-health="${tone}">${input}</strong>
       ${icon('right', 23)}
     </button>`;
 }
