@@ -10,7 +10,7 @@ Snapshot taken 30 December 2026. Odyssey is a Windows x64 companion for Star Cit
 | --- | --- | --- |
 | `1fb9699`, tag `0.7.0` | Industry, including Mining, Market, Cargo, Routes and crafting | [GitHub release](https://github.com/ashdenlilley/Odyssey/releases/tag/0.7.0) with the original Windows installer |
 | `d0bc81f` | Adds local weapon names, sizes and corrected readiness grouping | Local Windows installer and ZIP with `Weapon-Names` in the filename. Both still report 0.7.0 |
-| `release/0.7.1` | Adds the [mouse wheel guard](controls.md#mouse-wheel), turns off browser shortcuts such as F5 on Windows and has its own version | Local Windows installer and ZIP named `Odyssey-0.7.1-Windows-x64`. Not tagged or published at this snapshot |
+| `release/0.7.1` | Adds the [mouse wheel guard](controls.md#mouse-wheel), turns off browser shortcuts such as F5 on Windows and has its own version | Branch on GitHub. Local Windows installer and ZIP named `Odyssey-0.7.1-Windows-x64`. Not tagged or published at this snapshot |
 
 The original installer SHA-256 starts with `7a24e49abfd2`. The local weapon fix installer starts with `6c1a4dd68a61`. These identify the existing files only. The 0.7.1 files have `.sha256` files beside them. Build outputs in `dist/` are ignored. Check `git log -5 --oneline --decorate` and `git diff --stat 0.7.0..HEAD` in a Git checkout for subsequent changes.
 
@@ -18,7 +18,7 @@ The original installer SHA-256 starts with `7a24e49abfd2`. The local weapon fix 
 
 1. **Verify the 0.7.1 fixes on Windows.** Follow the [mouse wheel and F5 checks](validation-0.7.1.md#checks-still-needed-on-windows). For the weapon names, open Weapon Config. There, four ready `HRST_LaserScatterGun_S2_<id>` instances should show four separate Dominance-2 Scattergun rows, size S2. With a ship model loaded, expect one `DOM-2 4/4` hologram marker. If one gun loses power, its row should show Off and the count should fall to `3/4`. Check a mixed loadout and the names of the turret's own guns at a gunner station.
 2. **Run the rest of the [Windows checklist](validation-0.7.0.md#checks-still-needed-on-windows).** Cover setup and upgrade, retained profiles and models, Edge Direct with the game focused, warning visibility, Industry offline recovery and frame pacing. Ordinary Windows touch is the default. [Edge Direct](edge-direct.md) remains opt-in and requires a physical mouse for recovery.
-3. **Publish 0.7.1.** The version, documentation and local packages are ready. After the Windows checks, merge the branch, tag `0.7.1` and create the GitHub release. The public download is still the original 0.7.0. The manual `.github/workflows/windows.yml` workflow creates an MSVC artifact and tests the installer. It had not run on GitHub at this snapshot. Release publication is separate.
+3. **Publish 0.7.1.** The version, documentation and local packages are ready. After the Windows checks, merge the branch, tag `0.7.1` and create the GitHub release. The public download is still the original 0.7.0. The manual `.github/workflows/windows.yml` workflow creates an MSVC artifact and tests the installer. It [passed for this branch](validation-0.7.1.md#windows-build-check). Release publication is separate.
 4. **Calibrate mining in game.** Compare scan mass, actual SCU, fracture results, gear modifiers, work orders and sale proceeds against the [recorded assumptions](industry-data.md). Some community data dates from 4.10.3. The current recovery and fracture recommendations are estimates.
 
 ## First run from source

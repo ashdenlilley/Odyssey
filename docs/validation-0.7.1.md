@@ -1,6 +1,6 @@
 # Odyssey 0.7.1 verification
 
-This patch fixes three problems found after the 0.7.0 release. The [0.7.0 report](validation-0.7.0.md) still covers Industry, the weapon-name fix and synchronisation. Tests ran on an Apple M4 Pro with Chrome 159 at 2560 × 720. Windows x64 was cross-compiled on macOS. The Windows installer and executable are unsigned. No Windows PC, Xeneon Edge or running game was available.
+This patch fixes three problems found after the 0.7.0 release. The [0.7.0 report](validation-0.7.0.md) still covers Industry, the weapon-name fix and synchronisation. Unless stated otherwise, tests ran on an Apple M4 Pro with Chrome 159 at 2560 × 720. The local Windows packages were cross-compiled on macOS and are unsigned. The app was not opened on Windows, and no Xeneon Edge or running game was available.
 
 ## Changes
 
@@ -14,8 +14,18 @@ This patch fixes three problems found after the 0.7.0 release. The [0.7.0 report
 
 - All 19 browser scripts passed with the local ship models and again with an empty model folder. `npm run check` passed.
 - All 67 default Rust tests passed. Formatting and Clippy with warnings denied passed for the host and Windows x64.
-- The optional live UEX test and the two Edge Direct PowerShell fixtures were not repeated. Their code is unchanged since 0.7.0.
+- The optional live UEX test was not repeated. Its code is unchanged since 0.7.0.
 - The Windows installer and ZIP passed extraction and checksum checks. Their app files match the build, and neither contains ship models, credentials or saved data.
+
+## Windows build check
+
+The [Windows build workflow](https://github.com/ashdenlilley/Odyssey/actions/runs/52726226607) passed at `a8a1fc8` on 30 December 2026. It was the first run on GitHub and used Windows Server 2025.
+
+- The app compiled with MSVC and all 68 default Rust tests passed. Two of them exist only on Windows. They cover the saved passphrase and the selection of Edge Direct input.
+- `npm run check`, both Edge Direct PowerShell fixtures and the launch watcher checks passed. The bundled USB driver installer had a valid signature.
+- Setup installed the app, installed it again over itself and removed it. A test model file was unchanged throughout. An upgrade from 0.7.0 was not part of this check.
+
+The workflow builds its own copy of the installer and never opens the app. It does not cover the mouse wheel, F5 or touch.
 
 ## Responsiveness
 
